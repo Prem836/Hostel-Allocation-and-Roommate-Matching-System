@@ -3,6 +3,12 @@ import { Schema, model, Document, Types } from 'mongoose';
 export type CycleStatus = 'DRAFT' | 'OPEN' | 'CLOSED' | 'PROCESSING' | 'REVIEW' | 'PUBLISHED';
 export type ApplicationStatus = 'SUBMITTED' | 'ELIGIBLE' | 'INELIGIBLE' | 'ALLOCATED' | 'WAITLISTED' | 'REJECTED';
 
+export interface IHostelQuota {
+  hostelId: Types.ObjectId | string;
+  maxAllocations: number;
+  category?: string;
+}
+
 export interface IAllocationCycle extends Document {
   institutionId: string;
   academicYear: string; // e.g. "2026-2027"
@@ -15,6 +21,7 @@ export interface IAllocationCycle extends Document {
   totalApplicantsCount: number;
   allocatedCount: number;
   waitlistedCount: number;
+  quotas?: IHostelQuota[];
   publishedAt?: Date;
   publishedBy?: Types.ObjectId;
 }
@@ -50,6 +57,13 @@ const AllocationCycleSchema = new Schema<IAllocationCycle>(
     totalApplicantsCount: { type: Number, default: 0 },
     allocatedCount: { type: Number, default: 0 },
     waitlistedCount: { type: Number, default: 0 },
+    quotas: [
+      {
+        hostelId: { type: Schema.Types.ObjectId, ref: 'Hostel' },
+        maxAllocations: { type: Number, required: true },
+        category: { type: String },
+      },
+    ],
     publishedAt: { type: Date },
     publishedBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },

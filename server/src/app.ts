@@ -17,9 +17,29 @@ export function createApp(): Application {
 
   // Standard Security & Utilities
   app.use(helmet());
+
+  const allowedOrigins = (ENV.CLIENT_URL || '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
   app.use(
     cors({
-      origin: ENV.CLIENT_URL,
+      origin: (origin, callback) => {
+        // Allow mobile apps, curl, server-to-server or requests with no origin
+        if (!origin) return callback(null, true);
+        if (
+          allowedOrigins.length === 0 ||
+          allowedOrigins.includes(origin) ||
+          allowedOrigins.includes('*') ||
+          origin.includes('localhost') ||
+          origin.includes('127.0.0.1') ||
+          origin.endsWith('.vercel.app')
+        ) {
+          return callback(null, true);
+        }
+        return callback(new Error(`CORS blocked for origin: ${origin}`));
+      },
       credentials: true,
     })
   );

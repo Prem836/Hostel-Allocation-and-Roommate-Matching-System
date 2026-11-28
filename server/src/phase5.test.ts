@@ -58,9 +58,14 @@ describe('Phase 5 Publication, PDF, Analytics & Invariant Tests', () => {
 
       const runWithSeed = (seed: number) => {
         const rng = seedrandom(seed.toString());
+        const stableApps = [...students].sort((a, b) => a.id.localeCompare(b.id));
+        const tiebreakerMap = new Map<string, number>();
+        for (const s of stableApps) {
+          tiebreakerMap.set(s.id, rng());
+        }
         return [...students].sort((a, b) => {
           if (b.cgpa !== a.cgpa) return b.cgpa - a.cgpa;
-          return rng() - 0.5;
+          return (tiebreakerMap.get(b.id) ?? 0) - (tiebreakerMap.get(a.id) ?? 0);
         });
       };
 

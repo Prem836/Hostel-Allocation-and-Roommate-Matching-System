@@ -22,7 +22,6 @@ export default function AuthPage() {
     password: '',
     fullName: '',
     gender: 'MALE' as 'MALE' | 'FEMALE' | 'OTHER',
-    role: 'STUDENT' as UserRole,
     department: 'CSE',
     yearOfStudy: 2,
     isAccessibleNeed: false,
@@ -264,18 +263,15 @@ export default function AuthPage() {
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-[#1e3831] uppercase mb-1">
-                    Account Role
+                    Department
                   </label>
-                  <select
-                    value={regForm.role}
-                    onChange={(e) => setRegForm({ ...regForm, role: e.target.value as UserRole })}
+                  <input
+                    type="text"
+                    value={regForm.department}
+                    onChange={(e) => setRegForm({ ...regForm, department: e.target.value })}
+                    placeholder="e.g. CSE"
                     className="w-full px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm bg-white focus:border-[#659287] focus:ring-1 focus:ring-[#659287] focus:outline-none text-[#1e3831]"
-                  >
-                    <option value="STUDENT">Student</option>
-                    <option value="WARDEN">Hostel Warden</option>
-                    <option value="CHIEF_WARDEN">Chief Warden</option>
-                    <option value="HOSTEL_ADMIN">Hostel Administrator</option>
-                  </select>
+                  />
                 </div>
               </div>
 

@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useAuthStore } from '@/store/authStore';
 import {
   Bed,
   ShieldAlert,
@@ -18,6 +20,7 @@ import { api, getErrorMessage } from '@/lib/api';
 
 export default function WardenFloorMapPage() {
   const queryClient = useQueryClient();
+  const { user } = useAuthStore();
 
   const [cycleId, setCycleId] = useState('');
   const [draftId, setDraftId] = useState('');
@@ -28,6 +31,28 @@ export default function WardenFloorMapPage() {
   const [targetBedId, setTargetBedId] = useState('');
   const [overrideReason, setOverrideReason] = useState('');
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  if (user && user.role === 'STUDENT') {
+    return (
+      <div className="max-w-xl mx-auto my-16 p-8 bg-white rounded-2xl border border-red-200 shadow-sm text-center">
+        <div className="w-12 h-12 mx-auto rounded-full bg-red-100 flex items-center justify-center text-red-600 mb-4 font-bold text-xl">
+          ✕
+        </div>
+        <h2 className="text-xl font-bold text-[#1e3831]">Access Restricted</h2>
+        <p className="mt-2 text-sm text-[#3f5c53]">
+          The Warden Review Desk and Bed Map are restricted to residential housing staff and administrators.
+        </p>
+        <div className="mt-6">
+          <Link
+            href="/student/apply"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#659287] hover:bg-[#527a70] text-white text-sm font-semibold transition"
+          >
+            Go to Student Portal
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   const { data: cycles } = useQuery({
     queryKey: ['cycles-all'],

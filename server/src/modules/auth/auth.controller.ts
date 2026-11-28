@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { AuthService } from './auth.service.js';
-import { registerSchema, loginSchema } from './auth.validation.js';
+import { registerSchema, createStaffSchema, loginSchema } from './auth.validation.js';
 import { ENV } from '../../config/env.js';
 
 const COOKIE_OPTIONS = {
@@ -21,6 +21,25 @@ export class AuthController {
         success: true,
         message: 'Registration successful',
         data: { user, token },
+      });
+    } catch (err: any) {
+      if (err.name === 'ZodError') {
+        res.status(400).json({ success: false, message: 'Validation failed', errors: err.errors });
+        return;
+      }
+      next(err);
+    }
+  }
+
+  static async createStaff(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const parsed = createStaffSchema.parse(req.body);
+      const user = await AuthService.createStaff(parsed);
+
+      res.status(201).json({
+        success: true,
+        message: 'Staff account created successfully',
+        data: { user },
       });
     } catch (err: any) {
       if (err.name === 'ZodError') {

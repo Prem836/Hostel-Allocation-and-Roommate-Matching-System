@@ -17,6 +17,7 @@ import {
   Compass,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useAuthStore } from '@/store/authStore';
 
 const fadeUp = {
   hidden: { opacity: 0, y: 16 },
@@ -28,20 +29,34 @@ const fadeUp = {
 };
 
 export default function Home() {
-  const { data: stats } = useQuery({
+  const { user } = useAuthStore();
+  const isStaff = Boolean(user && ['WARDEN', 'CHIEF_WARDEN', 'HOSTEL_ADMIN', 'SYSADMIN'].includes(user.role));
+  const isStudent = Boolean(user && user.role === 'STUDENT');
+
+  const {
+    data: stats,
+    isLoading: isStatsLoading,
+    isError: isStatsError,
+  } = useQuery({
     queryKey: ['inventory-stats'],
     queryFn: async () => {
       const res = await api.get('/inventory/stats');
       return res.data.data;
     },
+    retry: 2,
   });
 
-  const { data: cycles } = useQuery({
+  const {
+    data: cycles,
+    isLoading: isCyclesLoading,
+    isError: isCyclesError,
+  } = useQuery({
     queryKey: ['cycles-list'],
     queryFn: async () => {
       const res = await api.get('/cycles');
       return res.data.data as any[];
     },
+    retry: 2,
   });
 
   const activeCycle = cycles?.find((c) => c.status === 'OPEN') || cycles?.[0];
@@ -76,15 +91,44 @@ export default function Home() {
               Start Room Application
               <ArrowRight className="w-4 h-4" />
             </Link>
-            <Link
-              href="/warden/floor-map"
-              className="px-6 py-3 rounded-xl bg-white hover:bg-[#E6F2DD]/50 text-[#1e3831] border border-[#B1D3B9] text-sm font-semibold flex items-center gap-2 shadow-xs transition"
-            >
-              <LayoutGrid className="w-4 h-4 text-[#659287]" />
-              Warden Review Desk
-            </Link>
+
+            {isStaff ? (
+              <Link
+                href="/warden/floor-map"
+                className="px-6 py-3 rounded-xl bg-white hover:bg-[#E6F2DD]/50 text-[#1e3831] border border-[#B1D3B9] text-sm font-semibold flex items-center gap-2 shadow-xs transition"
+              >
+                <LayoutGrid className="w-4 h-4 text-[#659287]" />
+                Warden Review Desk
+              </Link>
+            ) : isStudent ? (
+              <Link
+                href="/student/result"
+                className="px-6 py-3 rounded-xl bg-white hover:bg-[#E6F2DD]/50 text-[#1e3831] border border-[#B1D3B9] text-sm font-semibold flex items-center gap-2 shadow-xs transition"
+              >
+                <FileCheck2 className="w-4 h-4 text-[#659287]" />
+                View Allotment Slip
+              </Link>
+            ) : (
+              <Link
+                href="/auth"
+                className="px-6 py-3 rounded-xl bg-white hover:bg-[#E6F2DD]/50 text-[#1e3831] border border-[#B1D3B9] text-sm font-semibold flex items-center gap-2 shadow-xs transition"
+              >
+                <Users className="w-4 h-4 text-[#659287]" />
+                Student & Staff Login
+              </Link>
+            )}
           </div>
         </motion.section>
+
+        {/* Server Availability Notice */}
+        {(isStatsError || isCyclesError) && (
+          <div className="mb-6 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-3">
+            <span className="px-2 py-0.5 rounded text-xs font-bold bg-amber-200 text-amber-900">Notice</span>
+            <div className="text-xs sm:text-sm">
+              Unable to reach server. If the backend service is running on free-tier cloud hosting (such as Render), it may take 30–60 seconds to wake up from sleep. Please refresh in a moment.
+            </div>
+          </div>
+        )}
 
         {/* Live Hostel Occupancy Strip */}
         <motion.section
@@ -94,17 +138,33 @@ export default function Home() {
           className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-12"
         >
           {[
-            { label: 'Campus Hostels', value: stats?.totalHostels ?? '—', sub: 'Active residential blocks' },
-            { label: 'Total Bed Capacity', value: stats?.totalBeds ?? '—', sub: `${stats?.vacantBeds ?? '—'} currently vacant` },
+            {
+              label: 'Campus Hostels',
+              value: isStatsError ? 'Unavailable' : isStatsLoading ? '...' : (stats?.totalHostels ?? '0'),
+              sub: isStatsError ? 'Server unreachable' : 'Active residential blocks',
+            },
+            {
+              label: 'Total Bed Capacity',
+              value: isStatsError ? 'Unavailable' : isStatsLoading ? '...' : (stats?.totalBeds ?? '0'),
+              sub: isStatsError ? 'Server unreachable' : `${stats?.vacantBeds ?? 0} currently vacant`,
+            },
             {
               label: 'Overall Occupancy',
-              value: stats ? `${stats.occupancyRatePercent}%` : '—',
-              sub: `${stats?.occupiedBeds ?? 0} confirmed residents`,
+              value: isStatsError ? 'Unavailable' : stats ? `${stats.occupancyRatePercent}%` : isStatsLoading ? '...' : '0%',
+              sub: isStatsError ? 'Server unreachable' : `${stats?.occupiedBeds ?? 0} confirmed residents`,
             },
             {
               label: 'Current Application Round',
-              value: activeCycle ? (activeCycle.status === 'OPEN' ? 'Accepting Applications' : activeCycle.status) : 'Round Upcoming',
-              sub: activeCycle ? activeCycle.title : 'Check back shortly',
+              value: isCyclesError
+                ? 'Unavailable'
+                : activeCycle
+                ? activeCycle.status === 'OPEN'
+                  ? 'Accepting Applications'
+                  : activeCycle.status
+                : isCyclesLoading
+                ? '...'
+                : 'Round Upcoming',
+              sub: activeCycle ? activeCycle.title : isCyclesError ? 'Server unreachable' : 'Check back shortly',
             },
           ].map((stat) => (
             <div
@@ -145,14 +205,23 @@ export default function Home() {
               icon: Building2,
               badgeBg: 'bg-[#E6F2DD] text-[#1e3831] border border-[#B1D3B9]',
             },
-            {
-              href: '/warden/floor-map',
-              badge: 'Warden Desk',
-              title: 'Interactive Bed Layout',
-              desc: 'Review draft allocations floor by floor, reassign rooms for special medical needs, and finalize results.',
-              icon: LayoutGrid,
-              badgeBg: 'bg-[#E6F2DD] text-[#1e3831] border border-[#B1D3B9]',
-            },
+            isStaff
+              ? {
+                  href: '/warden/floor-map',
+                  badge: 'Warden Desk',
+                  title: 'Interactive Bed Layout',
+                  desc: 'Review draft allocations floor by floor, reassign rooms for special medical needs, and finalize results.',
+                  icon: LayoutGrid,
+                  badgeBg: 'bg-[#E6F2DD] text-[#1e3831] border border-[#B1D3B9]',
+                }
+              : {
+                  href: '/questionnaire',
+                  badge: 'Survey',
+                  title: 'Living Habits Survey',
+                  desc: 'Fill out your sleep, study, and cleanliness preferences for pairwise roommate compatibility matching.',
+                  icon: Compass,
+                  badgeBg: 'bg-[#E6F2DD] text-[#1e3831] border border-[#B1D3B9]',
+                },
           ].map((card, i) => {
             const Icon = card.icon;
             return (

@@ -56,8 +56,9 @@ This option requires zero server maintenance, gives you automatic HTTPS, and dep
    * `PORT`: `5000`
    * `MONGODB_URI`: `<Your MongoDB Atlas Connection String from Step 1>`
    * `REDIS_URL`: `<Your Upstash Redis Connection String from Step 2>`
-   * `JWT_SECRET`: `<Generate a random 32+ character string>`
-   * `DATA_ENCRYPTION_KEY`: `0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef` (32 bytes hex)
+   * `JWT_SECRET`: `<Generate a random 32+ character string using: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))">`
+   * `DATA_ENCRYPTION_KEY`: `<Generate a 64 hex character (32-byte) key using: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))">`
+     > **Important Security Note on Key Rotation:** Rotating `DATA_ENCRYPTION_KEY` renders previously encrypted student questionnaire data unreadable at rest. If the encryption key is rotated in production, students must re-submit their lifestyle questionnaires.
    * `INSTITUTION_ID`: `inst_default_01`
    * `CLIENT_URL`: `https://<your-frontend-domain>.vercel.app` *(update once frontend is created)*
 5. Click **Create Web Service**. Note down your backend URL (e.g. `https://hostel-api.onrender.com`).
@@ -107,3 +108,39 @@ If you have a Linux VPS (DigitalOcean Droplet, AWS EC2, Hetzner, Linode):
 
 5. **Set up Nginx / Caddy Reverse Proxy**:
    Point your domain to port 3000 (frontend) and proxy `/api/` to port 5000 (backend).
+
+---
+
+## 🛠 Production Troubleshooting Checklist
+
+If the deployed frontend on Vercel shows unavailable stats, dashes, or connection errors:
+
+1. **Verify `NEXT_PUBLIC_API_URL` on Vercel**:
+   - Go to your Vercel Project Dashboard → **Settings** → **Environment Variables**.
+   - Ensure `NEXT_PUBLIC_API_URL` is set to your Render backend API URL (e.g. `https://hostel-allocation-api.onrender.com/api/v1`).
+   - If you modify this variable, **redeploy** the latest commit in Vercel so the environment variable is baked into the client build.
+
+2. **Backend Cold Starts (Render Free Tier)**:
+   - Render's free tier spins down web services after 15 minutes of inactivity.
+   - The first request to a sleeping server can take **30 to 60 seconds** to wake up.
+   - Check `https://<your-render-url>/health` in your browser. When it returns `{"status":"ok"}`, the server is active.
+
+3. **CORS & `CLIENT_URL` Configuration**:
+   - In Render environment variables, verify `CLIENT_URL`.
+   - The server supports a comma-separated list of origins, e.g.:
+     ```
+     CLIENT_URL=http://localhost:3000,https://hostel-allocation-and-roommate-matc.vercel.app
+     ```
+   - Requests from `.vercel.app` domains are automatically accepted.
+
+4. **Run Seed Scripts against MongoDB Atlas**:
+   - If the database is empty, the landing page will show 0 hostels and 0 beds.
+   - Populate the database directly from your local terminal with your Atlas connection string:
+     ```bash
+     # 1. Bootstrap the initial SYSADMIN user
+     node scripts/seed-admin.cjs
+
+     # 2. Populate demo hostels, 100 beds, and 60 student applications
+     node scripts/seed-demo.cjs
+     ```
+

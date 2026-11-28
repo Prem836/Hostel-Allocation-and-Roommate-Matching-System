@@ -65,6 +65,7 @@ export interface IWaitlistEntry extends Document {
   rank: number;
   priorityScore: number;
   status: 'WAITING' | 'OFFERED' | 'ACCEPTED' | 'DECLINED';
+  reason?: string;
   promotedToBedId?: Types.ObjectId;
 }
 
@@ -166,6 +167,7 @@ const WaitlistEntrySchema = new Schema<IWaitlistEntry>(
     rank: { type: Number, required: true },
     priorityScore: { type: Number, required: true },
     status: { type: String, enum: ['WAITING', 'OFFERED', 'ACCEPTED', 'DECLINED'], default: 'WAITING' },
+    reason: { type: String },
     promotedToBedId: { type: Schema.Types.ObjectId, ref: 'Bed' },
   },
   { timestamps: true }

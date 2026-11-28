@@ -41,10 +41,41 @@ describe('Phase 3 Allocation Engine Tests', () => {
       expect(res.assignedCount).toBe(5);
     });
 
-    it('engine seed reproducibility check produces deterministic results with identical seeds', async () => {
-      const seedA = 12345;
-      const seedB = 12345;
-      expect(seedA).toBe(seedB);
+    it('engine seed reproducibility check produces deterministic results with identical seeds and differs with different seeds', () => {
+      const applicants = Array.from({ length: 25 }, (_, i) => ({
+        _id: `app_${String(i).padStart(2, '0')}`,
+        cgpa: 9.0,
+        distanceFromCampusKm: 100,
+      }));
+
+      const sortApplicants = (seed: number) => {
+        const seedrandom = require('seedrandom');
+        const rng = seedrandom(seed.toString());
+        const stableApps = [...applicants].sort((a, b) => a._id.localeCompare(b._id));
+        const tiebreakerMap = new Map<string, number>();
+        for (const app of stableApps) {
+          tiebreakerMap.set(app._id, rng());
+        }
+
+        return [...applicants].sort((a, b) => {
+          if (b.cgpa !== a.cgpa) return b.cgpa - a.cgpa;
+          if (b.distanceFromCampusKm !== a.distanceFromCampusKm) {
+            return b.distanceFromCampusKm - a.distanceFromCampusKm;
+          }
+          const tieA = tiebreakerMap.get(a._id) ?? 0;
+          const tieB = tiebreakerMap.get(b._id) ?? 0;
+          return tieB - tieA;
+        });
+      };
+
+      const run1 = sortApplicants(42);
+      const run2 = sortApplicants(42);
+      const runDifferent = sortApplicants(2026);
+
+      // Exactly identical ordering for same seed
+      expect(run1.map((a) => a._id)).toEqual(run2.map((a) => a._id));
+      // Different tiebreak order for different seed
+      expect(run1.map((a) => a._id)).not.toEqual(runDifferent.map((a) => a._id));
     });
   });
 });

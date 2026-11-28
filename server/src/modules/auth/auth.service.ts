@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import { Types } from 'mongoose';
 import { User, IUser, UserRole } from './user.model.js';
 import { ENV } from '../../config/env.js';
-import { RegisterInput, LoginInput } from './auth.validation.js';
+import { RegisterInput, CreateStaffInput, LoginInput } from './auth.validation.js';
 import { AuthUserPayload } from '../../middleware/auth.js';
 
 export class AuthService {
@@ -32,12 +32,11 @@ export class AuthService {
       passwordHash,
       fullName: data.fullName,
       gender: data.gender,
-      role: data.role || 'STUDENT',
+      role: 'STUDENT',
       isAccessibleNeed: data.isAccessibleNeed ?? false,
       department: data.department,
       yearOfStudy: data.yearOfStudy,
       phone: data.phone,
-      assignedHostelId: data.assignedHostelId ? new Types.ObjectId(data.assignedHostelId) : undefined,
     });
 
     const token = this.generateToken(user);
@@ -46,6 +45,40 @@ export class AuthService {
       user: this.sanitizeUser(user),
       token,
     };
+  }
+
+  static async createStaff(data: CreateStaffInput): Promise<Partial<IUser>> {
+    const existing = await User.findOne({
+      $or: [
+        { email: data.email },
+        { registrationNumber: data.registrationNumber },
+      ],
+    });
+
+    if (existing) {
+      if (existing.email === data.email) {
+        throw { status: 409, message: 'Email already registered' };
+      }
+      throw { status: 409, message: 'Registration number already registered' };
+    }
+
+    const salt = await bcrypt.genSalt(10);
+    const passwordHash = await bcrypt.hash(data.password, salt);
+
+    const user = await User.create({
+      institutionId: ENV.INSTITUTION_ID,
+      registrationNumber: data.registrationNumber,
+      email: data.email,
+      passwordHash,
+      fullName: data.fullName,
+      gender: data.gender,
+      role: data.role,
+      department: data.department,
+      phone: data.phone,
+      assignedHostelId: data.assignedHostelId ? new Types.ObjectId(data.assignedHostelId) : undefined,
+    });
+
+    return this.sanitizeUser(user);
   }
 
   static async login(data: LoginInput): Promise<{ user: Partial<IUser>; token: string }> {
