@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { api, getErrorMessage } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
+import ApplicationTimeline from '@/components/ApplicationTimeline';
 
 export default function StudentResultPage() {
   const { user } = useAuthStore();
@@ -107,6 +108,13 @@ export default function StudentResultPage() {
           ))}
         </select>
       </div>
+
+      {/* Visual Application Progress Tracker */}
+      <ApplicationTimeline
+        application={result}
+        cycle={cycles?.find((c) => c._id === selectedCycleId) || cycles?.[0]}
+        className="mb-8"
+      />
 
       {isLoading ? (
         <div className="bg-white p-10 rounded-3xl border border-[#B1D3B9] text-center text-sm text-[#3f5c53]">

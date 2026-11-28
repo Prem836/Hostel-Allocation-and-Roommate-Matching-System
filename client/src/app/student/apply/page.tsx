@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { api, getErrorMessage } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
+import ApplicationTimeline from '@/components/ApplicationTimeline';
 
 export default function StudentHubPage() {
   const queryClient = useQueryClient();
@@ -252,22 +253,12 @@ export default function StudentHubPage() {
         )}
       </AnimatePresence>
 
-      {/* Existing Application Status Badge */}
-      {myApp && (
-        <div className="mb-6 p-4 bg-white rounded-2xl border border-[#B1D3B9] flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div>
-            <span className="font-bold text-[#1e3831]">Application Status: </span>
-            <span className="px-2.5 py-0.5 rounded-full font-bold bg-[#E6F2DD] text-[#1e3831] border border-[#B1D3B9]">
-              {myApp.status}
-            </span>
-          </div>
-          {myApp.ineligibilityReasons?.length > 0 && (
-            <span className="text-amber-700 font-medium">
-              Note: {myApp.ineligibilityReasons.join('; ')}
-            </span>
-          )}
-        </div>
-      )}
+      {/* Application Timeline Progress Stepper */}
+      <ApplicationTimeline
+        application={myApp}
+        cycle={cycles?.find((c) => c._id === selectedCycleId) || cycles?.[0]}
+        className="mb-6"
+      />
 
       {/* Step Content */}
       <AnimatePresence mode="wait">
