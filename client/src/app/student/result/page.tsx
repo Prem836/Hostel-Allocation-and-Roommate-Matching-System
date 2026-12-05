@@ -13,15 +13,19 @@ import {
   ShieldCheck,
   Clock,
   Lock,
+  Printer,
 } from 'lucide-react';
 import { api, getErrorMessage } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
 import ApplicationTimeline from '@/components/ApplicationTimeline';
+import CompatibilityBreakdownCard from '@/components/CompatibilityBreakdownCard';
+import AllotmentSlipModal from '@/components/AllotmentSlipModal';
 
 export default function StudentResultPage() {
   const { user } = useAuthStore();
   const [selectedCycleId, setSelectedCycleId] = useState('');
   const [downloading, setDownloading] = useState(false);
+  const [slipModalOpen, setSlipModalOpen] = useState(false);
 
   const { data: cycles } = useQuery({
     queryKey: ['cycles-all'],
@@ -140,14 +144,24 @@ export default function StudentResultPage() {
                 </p>
               </div>
             </div>
-            <button
-              onClick={handleDownloadPdf}
-              disabled={downloading}
-              className="flex items-center gap-2 px-5 py-2.5 bg-[#659287] hover:bg-[#527a70] text-white text-xs font-bold rounded-xl shadow-xs transition"
-            >
-              <FileDown className="w-4 h-4" />
-              {downloading ? 'Preparing PDF...' : 'Download Official Allotment Slip (PDF)'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setSlipModalOpen(true)}
+                className="flex items-center gap-2 px-4 py-2.5 bg-white hover:bg-[#f7faf5] text-[#1e3831] border border-[#88BDA4] text-xs font-bold rounded-xl shadow-xs transition"
+              >
+                <Printer className="w-4 h-4 text-[#659287]" />
+                Preview & Print Official Slip
+              </button>
+              <button
+                onClick={handleDownloadPdf}
+                disabled={downloading}
+                className="flex items-center gap-2 px-5 py-2.5 bg-[#659287] hover:bg-[#527a70] text-white text-xs font-bold rounded-xl shadow-xs transition"
+              >
+                <FileDown className="w-4 h-4" />
+                {downloading ? 'Preparing PDF...' : 'Download PDF Slip'}
+              </button>
+            </div>
           </div>
 
           <div className="bg-white rounded-3xl border border-[#B1D3B9] shadow-xs p-6 sm:p-8 grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -201,11 +215,32 @@ export default function StudentResultPage() {
                 </div>
                 <div>
                   <p className="text-[11px] font-bold text-[#659287] uppercase">Allotment Verification Reference</p>
-                  <p className="text-xs font-mono font-bold text-[#1e3831]">{result.assignment._id}</p>
+                  <p className="text-xs font-mono font-bold text-[#1e3831]">
+                    {result.verificationCode || result.assignment._id}
+                  </p>
                 </div>
               </div>
             </div>
           </div>
+
+          {/* Roommate Compatibility "Why You Were Matched" Breakdown Card */}
+          <CompatibilityBreakdownCard
+            matchScore={result.assignment.matchScore}
+            roomType={result.assignment.roomId?.roomType}
+            roommates={result.roommates}
+            compatibilityBreakdown={result.compatibilityBreakdown}
+          />
+
+          {/* Official Collegiate Print-Ready Allotment Slip Modal */}
+          <AllotmentSlipModal
+            isOpen={slipModalOpen}
+            onClose={() => setSlipModalOpen(false)}
+            onDownloadPdf={handleDownloadPdf}
+            downloading={downloading}
+            result={result}
+            cycleTitle={cycles?.find((c) => c._id === selectedCycleId)?.title}
+            academicYear={cycles?.find((c) => c._id === selectedCycleId)?.academicYear}
+          />
         </motion.div>
       ) : result?.status === 'WAITLISTED' ? (
         <div className="bg-[#E6F2DD] border border-[#88BDA4] rounded-2xl p-6 text-[#1e3831]">

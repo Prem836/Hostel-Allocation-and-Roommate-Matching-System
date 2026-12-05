@@ -2,7 +2,7 @@ import request from 'supertest';
 import seedrandom from 'seedrandom';
 import { createApp } from '../src/app.js';
 import { PublicationService } from '../src/modules/publication/publication.service.js';
-import { AllocationDraft, DraftAssignment } from '../src/modules/allocation/allocation.model.js';
+import { AllocationDraft, DraftAssignment, CompatibilityResponse } from '../src/modules/allocation/allocation.model.js';
 import { AllocationCycle } from '../src/modules/cycle/cycle.model.js';
 import { encryptJSON } from '../src/utils/crypto.js';
 
@@ -142,6 +142,88 @@ describe('Phase 5 Publication, PDF, Analytics & Invariant Tests', () => {
       expect(Buffer.isBuffer(pdfBuffer)).toBe(true);
       expect(pdfBuffer.length).toBeGreaterThan(500);
       expect(pdfBuffer.subarray(0, 4).toString()).toBe('%PDF');
+    });
+
+    it('getStudentResult returns derived roommate compatibility breakdown without exposing raw traitVector or encryptedLifestyle', async () => {
+      const { Types } = require('mongoose');
+      const s1 = new Types.ObjectId();
+      const s2 = new Types.ObjectId();
+      const roomId = new Types.ObjectId();
+      const draftId = new Types.ObjectId();
+
+      jest.spyOn(AllocationDraft, 'findOne').mockReturnValueOnce({
+        sort: jest.fn().mockResolvedValueOnce({
+          _id: draftId,
+          publishedAt: new Date('2026-11-28T00:00:00Z'),
+        }),
+      } as any);
+
+      const mockAssignment = {
+        _id: new Types.ObjectId(),
+        roomId: { _id: roomId, roomNumber: '101', floor: 1, roomType: 'DOUBLE', isAccessible: true },
+        studentId: { _id: s1, fullName: 'Prem Singh', registrationNumber: '2026CS001' },
+        hostelId: { name: 'BH-1', code: 'BH-1' },
+        bedId: { bedLabel: 'A' },
+        matchScore: 92,
+      };
+
+      const mockRoommateAssignments = [
+        {
+          _id: new Types.ObjectId(),
+          studentId: { _id: s2, fullName: 'Rohan Sharma', registrationNumber: '2026CS002', department: 'CSE' },
+          bedId: { bedLabel: 'B' },
+        },
+      ];
+
+      jest
+        .spyOn(DraftAssignment, 'findOne')
+        .mockReturnValueOnce({
+          populate: jest.fn().mockReturnValueOnce({
+            populate: jest.fn().mockReturnValueOnce({
+              populate: jest.fn().mockReturnValueOnce({
+                populate: jest.fn().mockResolvedValueOnce(mockAssignment),
+              }),
+            }),
+          }),
+        } as any);
+
+      jest
+        .spyOn(DraftAssignment, 'find')
+        .mockReturnValueOnce({
+          populate: jest.fn().mockReturnValueOnce({
+            populate: jest.fn().mockResolvedValueOnce(mockRoommateAssignments),
+          }),
+        } as any);
+
+      jest.spyOn(CompatibilityResponse, 'find').mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValueOnce([
+          {
+            studentId: s1,
+            traitVector: { sleepSchedule: 0.8, studyHabit: 0.6, cleanliness: 0.9, noiseTolerance: 0.4, smokingTolerance: 0.0 },
+          },
+          {
+            studentId: s2,
+            traitVector: { sleepSchedule: 0.7, studyHabit: 0.6, cleanliness: 0.8, noiseTolerance: 0.5, smokingTolerance: 0.0 },
+          },
+        ]),
+      } as any);
+
+      const res = await PublicationService.getStudentResult('cycle_001', s1.toString());
+      expect(res.status).toBe('ALLOCATED');
+      expect(res.roommates).toHaveLength(1);
+      expect(res.roommates[0].fullName).toBe('Rohan Sharma');
+      expect(res.compatibilityBreakdown).toEqual({
+        sleepSchedule: 90,
+        studyHabit: 100,
+        cleanliness: 90,
+        noiseTolerance: 90,
+        smokingTolerance: 100,
+      });
+      expect(res.verificationCode).toHaveLength(12);
+
+      const serialized = JSON.stringify(res);
+      expect(serialized).not.toContain('encryptedLifestyle');
+      expect(serialized).not.toContain('traitVector');
     });
   });
 });

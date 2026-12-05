@@ -52,7 +52,7 @@ export function Navbar() {
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full backdrop-blur-md bg-[#E6F2DD]/90 border-b border-[#B1D3B9]/80 shadow-xs">
+    <header className="no-print sticky top-0 z-40 w-full backdrop-blur-md bg-[#E6F2DD]/90 border-b border-[#B1D3B9]/80 shadow-xs">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         {/* Brand */}
         <Link href="/" className="flex items-center gap-2.5 group">

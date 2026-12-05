@@ -15,6 +15,8 @@ import {
   UserPlus,
   Check,
   Building,
+  Search,
+  Filter,
 } from 'lucide-react';
 import { api, getErrorMessage } from '@/lib/api';
 
@@ -31,28 +33,10 @@ export default function WardenFloorMapPage() {
   const [targetBedId, setTargetBedId] = useState('');
   const [overrideReason, setOverrideReason] = useState('');
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [roomFilter, setRoomFilter] = useState<'ALL' | 'VACANT' | 'OCCUPIED' | 'ACCESSIBLE' | 'OVERRIDDEN'>('ALL');
 
-  if (user && user.role === 'STUDENT') {
-    return (
-      <div className="max-w-xl mx-auto my-16 p-8 bg-white rounded-2xl border border-red-200 shadow-sm text-center">
-        <div className="w-12 h-12 mx-auto rounded-full bg-red-100 flex items-center justify-center text-red-600 mb-4 font-bold text-xl">
-          ✕
-        </div>
-        <h2 className="text-xl font-bold text-[#1e3831]">Access Restricted</h2>
-        <p className="mt-2 text-sm text-[#3f5c53]">
-          The Warden Review Desk and Bed Map are restricted to residential housing staff and administrators.
-        </p>
-        <div className="mt-6">
-          <Link
-            href="/student/apply"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#659287] hover:bg-[#527a70] text-white text-sm font-semibold transition"
-          >
-            Go to Student Portal
-          </Link>
-        </div>
-      </div>
-    );
-  }
+  const isStudent = Boolean(user && user.role === 'STUDENT');
 
   const { data: cycles } = useQuery({
     queryKey: ['cycles-all'],
@@ -168,6 +152,48 @@ export default function WardenFloorMapPage() {
     });
   });
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredRooms = (floorMap?.rooms || []).filter((room: any) => {
+    const matchesSearch =
+      !normalizedQuery ||
+      String(room.roomNumber).toLowerCase().includes(normalizedQuery) ||
+      room.beds.some(
+        (b: any) =>
+          b.draftAssignment?.studentName?.toLowerCase().includes(normalizedQuery) ||
+          b.draftAssignment?.registrationNumber?.toLowerCase().includes(normalizedQuery)
+      );
+
+    if (!matchesSearch) return false;
+
+    if (roomFilter === 'VACANT') return room.beds.some((b: any) => !b.draftAssignment);
+    if (roomFilter === 'OCCUPIED') return room.beds.some((b: any) => !!b.draftAssignment);
+    if (roomFilter === 'ACCESSIBLE') return !!room.isAccessible;
+    if (roomFilter === 'OVERRIDDEN') return room.beds.some((b: any) => b.draftAssignment?.isOverridden);
+    return true;
+  });
+
+  if (isStudent) {
+    return (
+      <div className="max-w-xl mx-auto my-16 p-8 bg-white rounded-2xl border border-red-200 shadow-sm text-center">
+        <div className="w-12 h-12 mx-auto rounded-full bg-red-100 flex items-center justify-center text-red-600 mb-4 font-bold text-xl">
+          ✕
+        </div>
+        <h2 className="text-xl font-bold text-[#1e3831]">Access Restricted</h2>
+        <p className="mt-2 text-sm text-[#3f5c53]">
+          The Warden Review Desk and Bed Map are restricted to residential housing staff and administrators.
+        </p>
+        <div className="mt-6">
+          <Link
+            href="/student/apply"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#659287] hover:bg-[#527a70] text-white text-sm font-semibold transition"
+          >
+            Go to Student Portal
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between pb-6 border-b border-[#B1D3B9]/60 mb-6 gap-4">
@@ -280,6 +306,76 @@ export default function WardenFloorMapPage() {
         )}
       </AnimatePresence>
 
+      {/* Search & Bed Status Filter Bar */}
+      {draftId && floorMap && (
+        <div className="mb-6 space-y-4">
+          {/* Floor Summary Strip */}
+          {floorMap.summary && (
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              {[
+                { label: 'Floor Rooms', val: floorMap.summary.totalRooms },
+                { label: 'Total Beds', val: floorMap.summary.totalBeds },
+                { label: 'Draft Occupied', val: floorMap.summary.draftOccupiedBeds },
+                { label: 'Vacant Spaces', val: floorMap.summary.vacantDraftBeds },
+                { label: 'Warden Overrides', val: floorMap.summary.overriddenCount },
+              ].map((s) => (
+                <div
+                  key={s.label}
+                  className="bg-white rounded-xl border border-[#B1D3B9]/80 px-4 py-2.5 flex items-center justify-between shadow-2xs"
+                >
+                  <span className="text-[11px] font-bold text-[#659287] uppercase">{s.label}</span>
+                  <span className="text-base font-extrabold text-[#1e3831]">{s.val}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="bg-white p-3.5 rounded-2xl border border-[#B1D3B9] shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            {/* Search Box */}
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-[#659287] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search by room no. (e.g. 101), student name, or reg no..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#B1D3B9] text-xs font-medium text-[#1e3831] focus:outline-none focus:ring-1 focus:ring-[#659287]"
+              />
+            </div>
+
+            {/* Filter Pills */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-[#659287] mr-1">
+                <Filter className="w-3 h-3" /> Filter:
+              </span>
+              {[
+                { key: 'ALL' as const, label: 'Show All' },
+                { key: 'VACANT' as const, label: 'Has Vacant Beds' },
+                { key: 'OCCUPIED' as const, label: 'Occupied' },
+                { key: 'ACCESSIBLE' as const, label: 'Accessible Only' },
+                { key: 'OVERRIDDEN' as const, label: 'Overridden' },
+              ].map((pill) => {
+                const active = roomFilter === pill.key;
+                return (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    onClick={() => setRoomFilter(pill.key)}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                      active
+                        ? 'bg-[#659287] text-white border-[#527a70] shadow-xs'
+                        : 'bg-[#f7faf5] text-[#3f5c53] border-[#B1D3B9]/70 hover:bg-[#E6F2DD]'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Floor Map Grid */}
       {!draftId ? (
         <div className="bg-white p-12 rounded-3xl border border-dashed border-[#B1D3B9] text-center">
@@ -290,9 +386,24 @@ export default function WardenFloorMapPage() {
         </div>
       ) : isFetching ? (
         <div className="text-center py-12 text-xs text-[#3f5c53]">Loading room layout for floor {floor}...</div>
+      ) : filteredRooms.length === 0 ? (
+        <div className="bg-white p-10 rounded-3xl border border-dashed border-[#B1D3B9] text-center space-y-3">
+          <p className="text-sm font-bold text-[#1e3831]">No matching rooms on Floor {floor}</p>
+          <p className="text-xs text-[#3f5c53]">Try adjusting your search query or status filter pills.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery('');
+              setRoomFilter('ALL');
+            }}
+            className="px-4 py-2 rounded-xl bg-[#E6F2DD] text-[#1e3831] border border-[#B1D3B9] text-xs font-bold hover:bg-[#B1D3B9]/50 transition"
+          >
+            Clear Filters
+          </button>
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-          {floorMap?.rooms?.map((room: any) => (
+          {filteredRooms.map((room: any) => (
             <motion.div
               key={room.roomId}
               initial={{ opacity: 0, y: 8 }}

@@ -6,6 +6,7 @@ import {
   DraftAssignment,
   WaitlistEntry,
   Preference,
+  CompatibilityResponse,
   AuditEntry,
   IAllocationDraft,
 } from '../allocation/allocation.model.js';
@@ -210,10 +211,73 @@ export class PublicationService {
       .populate('bedId', 'bedLabel');
 
     if (assignment) {
+      // Find roommates assigned to the same room in this published draft (strictly public fields)
+      const roommateAssignments = await DraftAssignment.find({
+        draftId: publishedDraft._id,
+        roomId: assignment.roomId._id,
+        _id: { $ne: assignment._id },
+      })
+        .populate('studentId', 'fullName registrationNumber department yearOfStudy')
+        .populate('bedId', 'bedLabel');
+
+      const roommates = roommateAssignments.map((ra: any) => ({
+        fullName: ra.studentId?.fullName || 'Assigned Student',
+        registrationNumber: ra.studentId?.registrationNumber || '',
+        department: ra.studentId?.department || '',
+        yearOfStudy: ra.studentId?.yearOfStudy,
+        bedLabel: ra.bedId?.bedLabel || '',
+      }));
+
+      // Safely compute derived pairwise similarity percentages ONLY (no raw traitVector or encryptedLifestyle exposed)
+      let compatibilityBreakdown: Record<string, number> | null = null;
+      if (roommateAssignments.length > 0) {
+        const studentIdsToCompare = [
+          new Types.ObjectId(studentId),
+          ...roommateAssignments.map((ra: any) => ra.studentId._id),
+        ];
+        const compatDocs = await CompatibilityResponse.find(
+          { cycleId, studentId: { $in: studentIdsToCompare } },
+          { studentId: 1, traitVector: 1 }
+        ).lean();
+
+        const myCompat = compatDocs.find((c: any) => c.studentId.toString() === studentId);
+        const rmCompats = compatDocs.filter((c: any) => c.studentId.toString() !== studentId);
+
+        if (myCompat?.traitVector && rmCompats.length > 0) {
+          const keys = ['sleepSchedule', 'studyHabit', 'cleanliness', 'noiseTolerance', 'smokingTolerance'] as const;
+          const sums: Record<string, number> = {};
+          for (const k of keys) sums[k] = 0;
+
+          for (const rm of rmCompats) {
+            for (const k of keys) {
+              const aVal = (myCompat.traitVector as any)[k] ?? 0.5;
+              const bVal = (rm.traitVector as any)?.[k] ?? 0.5;
+              sums[k] += (1 - Math.abs(aVal - bVal)) * 100;
+            }
+          }
+
+          compatibilityBreakdown = {};
+          for (const k of keys) {
+            compatibilityBreakdown[k] = Number((sums[k] / rmCompats.length).toFixed(1));
+          }
+        }
+      }
+
+      const studentDoc: any = assignment.studentId;
+      const verificationCode = crypto
+        .createHash('sha256')
+        .update(`${assignment._id}-${studentDoc?.registrationNumber || studentId}-${cycleId}`)
+        .digest('hex')
+        .slice(0, 12)
+        .toUpperCase();
+
       return {
         status: 'ALLOCATED',
         publishedAt: publishedDraft.publishedAt,
         assignment,
+        roommates,
+        compatibilityBreakdown,
+        verificationCode,
       };
     }
 
