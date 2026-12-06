@@ -11,6 +11,7 @@ import {
   IAllocationDraft,
 } from '../allocation/allocation.model.js';
 import { AllocationCycle, Application } from '../cycle/cycle.model.js';
+import { ApplicationStatusService } from '../cycle/applicationStatus.service.js';
 import { Bed, Hostel, Room } from '../inventory/inventory.model.js';
 import { Notification } from './notification.model.js';
 import { ENV } from '../../config/env.js';
@@ -60,6 +61,8 @@ export class PublicationService {
     const actorObjId = new Types.ObjectId(actorUserId);
 
     try {
+      let notificationsDispatched = 0;
+
       // 1. Bulk update live Bed occupancy
       if (assignments.length > 0) {
         const bedBulkOps = assignments.map((a) => ({
@@ -75,23 +78,80 @@ export class PublicationService {
         }));
         await Bed.bulkWrite(bedBulkOps, { session });
 
-        // 2. Update allocated students' Application status
+        // 2. Transition allocated students' Application status atomically via ApplicationStatusService
         const allocatedStudentIds = assignments.map((a) => a.studentId);
-        await Application.updateMany(
-          { cycleId: draft.cycleId, studentId: { $in: allocatedStudentIds } },
-          { $set: { status: 'ALLOCATED' } },
-          { session }
-        );
+        const allocatedApps = await Application.find({
+          cycleId: draft.cycleId,
+          institutionId: ENV.INSTITUTION_ID,
+          studentId: { $in: allocatedStudentIds },
+        }).session(session);
+
+        for (const app of allocatedApps) {
+          if (app.status === 'SUBMITTED' || app.status === 'UNDER_REVIEW') {
+            await ApplicationStatusService.transition(app._id.toString(), 'ELIGIBLE', {
+              actor: 'SYSTEM',
+              source: 'SYSTEM',
+              reason: 'Eligibility confirmed during allocation publication',
+              session,
+              notificationTitle: 'Eligibility Confirmed',
+              notificationMessage: 'Eligibility confirmed prior to final room publication.',
+            });
+          }
+
+          if (app.status !== 'ALLOCATED') {
+            await ApplicationStatusService.transition(app._id.toString(), 'ALLOCATED', {
+              actor: 'SYSTEM',
+              source: 'SYSTEM',
+              reason: 'Hostel room allocation finalized and published',
+              session,
+              notificationTitle: 'Hostel Allocation Published',
+              notificationMessage:
+                'Your hostel room allocation has been finalized. You can now download your official allocation letter.',
+            });
+            notificationsDispatched++;
+          }
+        }
       }
 
-      // 3. Update waitlisted students' Application status
+      // 3. Transition waitlisted students' Application status atomically via ApplicationStatusService
       if (waitlistEntries.length > 0) {
+        const waitlistRankByStudent = new Map<string, number>();
+        for (const w of waitlistEntries) {
+          waitlistRankByStudent.set(w.studentId.toString(), w.rank);
+        }
+
         const waitlistedStudentIds = waitlistEntries.map((w) => w.studentId);
-        await Application.updateMany(
-          { cycleId: draft.cycleId, studentId: { $in: waitlistedStudentIds } },
-          { $set: { status: 'WAITLISTED' } },
-          { session }
-        );
+        const waitlistedApps = await Application.find({
+          cycleId: draft.cycleId,
+          institutionId: ENV.INSTITUTION_ID,
+          studentId: { $in: waitlistedStudentIds },
+        }).session(session);
+
+        for (const app of waitlistedApps) {
+          const rank = waitlistRankByStudent.get(app.studentId.toString()) ?? 1;
+          if (app.status === 'SUBMITTED' || app.status === 'UNDER_REVIEW') {
+            await ApplicationStatusService.transition(app._id.toString(), 'ELIGIBLE', {
+              actor: 'SYSTEM',
+              source: 'SYSTEM',
+              reason: 'Eligibility confirmed during allocation publication',
+              session,
+              notificationTitle: 'Eligibility Confirmed',
+              notificationMessage: 'Eligibility confirmed prior to waitlist placement.',
+            });
+          }
+
+          if (app.status !== 'WAITLISTED') {
+            await ApplicationStatusService.transition(app._id.toString(), 'WAITLISTED', {
+              actor: 'SYSTEM',
+              source: 'SYSTEM',
+              reason: `Placed on waitlist at queue rank #${rank} upon allocation publication`,
+              session,
+              notificationTitle: 'Hostel Waitlist Update',
+              notificationMessage: `You are currently ranked #${rank} on the hostel waiting list. We will notify you automatically if a bed opens.`,
+            });
+            notificationsDispatched++;
+          }
+        }
       }
 
       // 4. Mark Draft and Cycle as PUBLISHED
@@ -142,34 +202,6 @@ export class PublicationService {
         { session }
       );
 
-      // 6. Dispatch In-App Notifications
-      const notificationsToCreate = [
-        ...assignments.map((a) => ({
-          institutionId: ENV.INSTITUTION_ID,
-          userId: a.studentId,
-          cycleId: draft.cycleId,
-          title: 'Hostel Allocation Published',
-          message: 'Your hostel room allocation has been finalized. You can now download your official allocation letter.',
-          channel: 'IN_APP' as const,
-          isRead: false,
-          sentAt: publishedAt,
-        })),
-        ...waitlistEntries.map((w) => ({
-          institutionId: ENV.INSTITUTION_ID,
-          userId: w.studentId,
-          cycleId: draft.cycleId,
-          title: 'Hostel Waitlist Update',
-          message: `You are currently ranked #${w.rank} on the hostel waiting list. We will notify you automatically if a bed opens.`,
-          channel: 'IN_APP' as const,
-          isRead: false,
-          sentAt: publishedAt,
-        })),
-      ];
-
-      if (notificationsToCreate.length > 0) {
-        await Notification.insertMany(notificationsToCreate, { session });
-      }
-
       await session.commitTransaction();
 
       return {
@@ -177,7 +209,7 @@ export class PublicationService {
         cycleId: draft.cycleId.toString(),
         publishedAt,
         bedsUpdated: assignments.length,
-        notificationsDispatched: notificationsToCreate.length,
+        notificationsDispatched,
       };
     } catch (error) {
       await session.abortTransaction();

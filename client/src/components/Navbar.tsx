@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -16,6 +16,7 @@ import {
   Menu,
   X,
   Compass,
+  Activity,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/authStore';
@@ -24,6 +25,7 @@ import { api } from '@/lib/api';
 const NAV_LINKS = [
   { href: '/', label: 'Home', icon: Compass },
   { href: '/student/apply', label: 'Room Application', icon: ClipboardList },
+  { href: '/student/status', label: 'Application Status', icon: Activity },
   { href: '/student/result', label: 'Allotment Letter', icon: FileCheck2 },
   { href: '/inventory', label: 'Hostel Directory', icon: Building2 },
   { href: '/warden/floor-map', label: 'Warden Desk', icon: LayoutGrid },
@@ -36,6 +38,16 @@ export function Navbar() {
   const { user, logout } = useAuthStore();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [isTabVisible, setIsTabVisible] = useState(true);
+
+  useEffect(() => {
+    const updateVisibility = () => {
+      setIsTabVisible(document.visibilityState === 'visible');
+    };
+    updateVisibility();
+    document.addEventListener('visibilitychange', updateVisibility);
+    return () => document.removeEventListener('visibilitychange', updateVisibility);
+  }, []);
 
   const { data: notifications } = useQuery({
     queryKey: ['my-notifications', user?._id],
@@ -44,6 +56,7 @@ export function Navbar() {
       return res.data.data as any[];
     },
     enabled: !!user,
+    refetchInterval: isTabVisible ? 30_000 : false,
   });
 
   const handleLogout = async () => {

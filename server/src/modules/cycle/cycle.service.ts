@@ -1,6 +1,11 @@
 import { Types } from 'mongoose';
 import { AllocationCycle, Application, IAllocationCycle, IApplication, CycleStatus } from './cycle.model.js';
+import { ApplicationStatusService } from './applicationStatus.service.js';
+import { EligibilityService } from '../eligibility/eligibility.service.js';
+import { WaitlistEntry, AllocationDraft } from '../allocation/allocation.model.js';
+import { User } from '../auth/user.model.js';
 import { CreateCycleInput, ApplyToCycleInput } from './cycle.validation.js';
+import { canTransition, APPLICATION_STATUSES } from './applicationStatus.constants.js';
 import { ENV } from '../../config/env.js';
 
 export class CycleService {
@@ -70,50 +75,199 @@ export class CycleService {
       throw { status: 409, message: 'You have already submitted an application for this cycle' };
     }
 
-    // Determine initial eligibility & collect explainable reasons
-    const ineligibilityReasons: string[] = [];
-    if (!data.feeCleared) {
-      ineligibilityReasons.push('Pending institutional or academic fee dues');
-    }
-    if (data.disciplinaryHold) {
-      ineligibilityReasons.push('Active disciplinary hold on record');
-    }
-
-    const status = ineligibilityReasons.length > 0 ? 'INELIGIBLE' : 'SUBMITTED';
-
+    // Create initially as SUBMITTED with initial history
     const application = await Application.create({
       institutionId: ENV.INSTITUTION_ID,
       cycleId: cycle._id,
       studentId: new Types.ObjectId(studentId),
-      status,
+      status: 'SUBMITTED',
+      statusHistory: [
+        {
+          from: null,
+          to: 'SUBMITTED',
+          changedBy: studentId,
+          source: 'STUDENT',
+          reason: 'Application submitted by student',
+          timestamp: now,
+        },
+      ],
       cgpa: data.cgpa,
       feeCleared: data.feeCleared,
       disciplinaryHold: data.disciplinaryHold,
       distanceFromCampusKm: data.distanceFromCampusKm,
       isAccessibleRequired: data.isAccessibleRequired,
-      ineligibilityReasons,
+      ineligibilityReasons: [],
       submittedAt: now,
     });
+
+    await ApplicationStatusService.recordInitialSubmission(application, studentId);
+
+    // Run automated eligibility check and transition SUBMITTED -> ELIGIBLE | INELIGIBLE
+    const evaluation = EligibilityService.evaluateApplication(application);
+    const targetStatus = evaluation.isEligible ? 'ELIGIBLE' : 'INELIGIBLE';
+    const transitionReason = evaluation.isEligible
+      ? 'Passed automated eligibility verification (CGPA, distance, fees, and disciplinary checks)'
+      : evaluation.reasons.join('; ');
+
+    const updatedApp = await ApplicationStatusService.transition(
+      application._id.toString(),
+      targetStatus,
+      {
+        actor: 'SYSTEM',
+        source: 'SYSTEM',
+        reason: transitionReason,
+        ineligibilityReasons: evaluation.reasons,
+      }
+    );
 
     // Update applicant count
     await AllocationCycle.findByIdAndUpdate(cycle._id, { $inc: { totalApplicantsCount: 1 } });
 
-    return application;
+    return updatedApp;
   }
 
-  static async getStudentApplication(cycleId: string, studentId: string): Promise<IApplication | null> {
-    return await Application.findOne({
+  static async getStudentApplication(cycleId: string, studentId: string): Promise<any | null> {
+    const app = await Application.findOne({
       cycleId,
       studentId,
       institutionId: ENV.INSTITUTION_ID,
     }).populate('cycleId', 'title academicYear semester status windowStart windowEnd');
+
+    if (!app) return null;
+
+    const sanitized = ApplicationStatusService.sanitizeForStudent(app);
+    const cycleObj: any = sanitized.cycleId;
+    const cycleIsOpen = cycleObj?.status === 'OPEN';
+
+    let waitlistRank: number | undefined;
+    let waitlistStatus: string | undefined;
+
+    if (sanitized.status === 'WAITLISTED') {
+      const publishedDraft = await AllocationDraft.findOne({
+        cycleId,
+        institutionId: ENV.INSTITUTION_ID,
+        status: 'PUBLISHED',
+      }).sort({ draftNumber: -1, createdAt: -1 });
+
+      if (publishedDraft) {
+        const wl = await WaitlistEntry.findOne({
+          draftId: publishedDraft._id,
+          studentId,
+        });
+        if (wl) {
+          waitlistRank = wl.rank;
+          waitlistStatus = wl.status;
+        }
+      }
+    }
+
+    return {
+      ...sanitized,
+      waitlistRank,
+      waitlistStatus,
+      canWithdraw: Boolean(
+        cycleIsOpen && sanitized.status !== 'ALLOCATED' && canTransition(sanitized.status, 'WITHDRAWN')
+      ),
+    };
   }
 
-  static async getApplicationsForCycle(cycleId: string, status?: string): Promise<IApplication[]> {
-    const query: any = { cycleId, institutionId: ENV.INSTITUTION_ID };
-    if (status) query.status = status;
-    return await Application.find(query)
+  static async getApplicationByIdForActor(
+    cycleId: string,
+    applicationId: string,
+    actorUserId: string,
+    actorRole: string
+  ): Promise<any> {
+    const app = await Application.findOne({
+      _id: applicationId,
+      cycleId,
+      institutionId: ENV.INSTITUTION_ID,
+    })
       .populate('studentId', 'fullName registrationNumber email gender department yearOfStudy')
-      .sort({ submittedAt: 1 });
+      .populate('cycleId', 'title academicYear semester status windowStart windowEnd');
+
+    if (!app) {
+      throw { status: 404, message: 'Application not found' };
+    }
+
+    if (actorRole === 'STUDENT') {
+      const ownerId = (app.studentId as any)?._id?.toString() || app.studentId.toString();
+      if (ownerId !== actorUserId) {
+        throw { status: 403, message: 'Forbidden: you cannot access another student\'s application' };
+      }
+      return ApplicationStatusService.sanitizeForStudent(app);
+    }
+
+    return app;
+  }
+
+  static async getApplicationsForCycle(
+    cycleId: string,
+    options?: { status?: string; search?: string; page?: number; limit?: number }
+  ): Promise<{
+    applications: IApplication[];
+    meta: {
+      total: number;
+      page: number;
+      limit: number;
+      totalPages: number;
+      statusCounts: Record<string, number>;
+    };
+  }> {
+    const baseFilter: any = { cycleId, institutionId: ENV.INSTITUTION_ID };
+    const query: any = { ...baseFilter };
+
+    if (options?.status && options.status !== 'ALL') {
+      query.status = options.status;
+    }
+
+    if (options?.search && options.search.trim()) {
+      const escaped = options.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(escaped, 'i');
+      const matchingUsers = await User.find(
+        {
+          institutionId: ENV.INSTITUTION_ID,
+          $or: [{ fullName: regex }, { registrationNumber: regex }],
+        },
+        { _id: 1 }
+      ).lean();
+      query.studentId = { $in: matchingUsers.map((u) => u._id) };
+    }
+
+    const page = Math.max(1, options?.page || 1);
+    const limit = Math.min(200, Math.max(1, options?.limit || 50));
+    const skip = (page - 1) * limit;
+
+    const [applications, total, rawCounts] = await Promise.all([
+      Application.find(query)
+        .populate('studentId', 'fullName registrationNumber email gender department yearOfStudy')
+        .sort({ updatedAt: -1, submittedAt: 1 })
+        .skip(skip)
+        .limit(limit),
+      Application.countDocuments(query),
+      Application.aggregate([
+        { $match: { cycleId: new Types.ObjectId(cycleId), institutionId: ENV.INSTITUTION_ID } },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]),
+    ]);
+
+    const statusCounts: Record<string, number> = { ALL: 0 };
+    for (const s of APPLICATION_STATUSES) {
+      statusCounts[s] = 0;
+    }
+    for (const row of rawCounts) {
+      statusCounts[row._id] = row.count;
+      statusCounts.ALL += row.count;
+    }
+
+    return {
+      applications,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+        statusCounts,
+      },
+    };
   }
 }

@@ -71,7 +71,7 @@ export interface IWaitlistEntry extends Document {
 
 export interface IAuditEntry extends Document {
   institutionId: string;
-  actorId: Types.ObjectId;
+  actorId: Types.ObjectId | string;
   action: string;
   targetType: string;
   targetId: Types.ObjectId | string;
@@ -177,7 +177,7 @@ WaitlistEntrySchema.index({ draftId: 1, rank: 1 }, { unique: true });
 const AuditEntrySchema = new Schema<IAuditEntry>(
   {
     institutionId: { type: String, required: true, index: true },
-    actorId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    actorId: { type: Schema.Types.Mixed, required: true, index: true },
     action: { type: String, required: true },
     targetType: { type: String, required: true },
     targetId: { type: Schema.Types.Mixed, required: true },

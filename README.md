@@ -58,5 +58,65 @@ npm run dev
   4. **Quota Limits**: Per-hostel seat quotas defined on the allocation cycle (`cycle.quotas`) are strictly enforced.
   5. **Post-Draft Audit**: Every run concludes with a verification pass checking all hard constraints. If any violation is detected, `hardConstraintViolations > 0` throws an invariant failure.
 
+## 📋 Application Status Tracking & Lifecycle
+Every application status transition flows through `ApplicationStatusService.transition(...)`, which validates state machine rules (`canTransition`), appends to `statusHistory`, records an immutable `AuditEntry`, and dispatches an in-app `Notification`. Students never see `ALLOCATED` or `WAITLISTED` while an allocation draft is still in `DRAFT` or `APPROVED` state—these statuses apply only when an approved draft is transactionally **PUBLISHED** or upon post-publication waitlist promotion.
+
+### Status Flow Diagram
+```mermaid
+stateDiagram-v2
+    [*] --> SUBMITTED : Student applies
+    SUBMITTED --> UNDER_REVIEW : Staff review
+    SUBMITTED --> ELIGIBLE : Automated eligibility pass
+    SUBMITTED --> INELIGIBLE : Automated eligibility fail
+    SUBMITTED --> WITHDRAWN : Student withdraws (OPEN cycle)
+    SUBMITTED --> REJECTED : Staff rejects
+
+    UNDER_REVIEW --> ELIGIBLE : Cleared by staff / re-eval
+    UNDER_REVIEW --> INELIGIBLE : Marked ineligible
+    UNDER_REVIEW --> WITHDRAWN : Student withdraws (OPEN cycle)
+    UNDER_REVIEW --> REJECTED : Rejected by staff
+
+    INELIGIBLE --> UNDER_REVIEW : Appeal / staff review
+    INELIGIBLE --> ELIGIBLE : Policy re-evaluation pass
+    INELIGIBLE --> WITHDRAWN : Student withdraws (OPEN cycle)
+    INELIGIBLE --> REJECTED : Rejected by staff
+
+    ELIGIBLE --> UNDER_REVIEW : Held for review
+    ELIGIBLE --> INELIGIBLE : Policy re-evaluation fail
+    ELIGIBLE --> ALLOCATED : Draft PUBLISHED (SYSTEM)
+    ELIGIBLE --> WAITLISTED : Draft PUBLISHED (SYSTEM)
+    ELIGIBLE --> WITHDRAWN : Student withdraws (OPEN cycle)
+    ELIGIBLE --> REJECTED : Rejected by staff
+
+    WAITLISTED --> ALLOCATED : Waitlist promotion (SYSTEM)
+    WAITLISTED --> WITHDRAWN : Student withdraws (OPEN cycle)
+
+    ALLOCATED --> [*] : Terminal (SYSADMIN override only)
+    REJECTED --> [*] : Terminal (SYSADMIN override only)
+    WITHDRAWN --> [*] : Terminal (SYSADMIN override only)
+```
+
+### Allowed Transition Table
+| Current Status | Allowed Next Statuses | Notes |
+| :--- | :--- | :--- |
+| `SUBMITTED` | `UNDER_REVIEW`, `ELIGIBLE`, `INELIGIBLE`, `WITHDRAWN`, `REJECTED` | Automated eligibility check transitions immediately after submission |
+| `UNDER_REVIEW` | `ELIGIBLE`, `INELIGIBLE`, `WITHDRAWN`, `REJECTED` | Used for manual document or appeal inspection |
+| `INELIGIBLE` | `UNDER_REVIEW`, `ELIGIBLE`, `WITHDRAWN`, `REJECTED` | `UNDER_REVIEW` for appeals; `ELIGIBLE` if batch policy re-eval passes |
+| `ELIGIBLE` | `UNDER_REVIEW`, `INELIGIBLE`, `ALLOCATED`, `WAITLISTED`, `WITHDRAWN`, `REJECTED` | `ALLOCATED` / `WAITLISTED` can only occur via `publishDraft` |
+| `WAITLISTED` | `ALLOCATED`, `WITHDRAWN` | Promoted to `ALLOCATED` when a bed vacancy is assigned by warden |
+| `ALLOCATED` | *(Terminal)* | Only `SYSADMIN` may override with a mandatory reason (manual `ALLOCATED`/`WAITLISTED` assignment is blocked) |
+| `REJECTED` | *(Terminal)* | Only `SYSADMIN` may override with a mandatory reason |
+| `WITHDRAWN` | *(Terminal)* | Only `SYSADMIN` may override with a mandatory reason |
+
+### Status Tracking Endpoints
+- `GET /api/v1/cycles/:id/my-application` (`STUDENT`) — Returns the student's application, sanitized `statusHistory` (no internal staff notes), waitlist rank (if waitlisted), and `canWithdraw` flag.
+- `POST /api/v1/cycles/:id/my-application/withdraw` (`STUDENT`) — Withdraws the student's own application (`-> WITHDRAWN`) while the cycle is `OPEN` and the application is not `ALLOCATED`.
+- `GET /api/v1/cycles/:id/applications` (`WARDEN`, `CHIEF_WARDEN`, `HOSTEL_ADMIN`, `SYSADMIN`) — Supports `?status=`, `?search=`, `?page=`, `?limit=` and returns `meta.statusCounts`.
+- `GET /api/v1/cycles/:id/applications/:applicationId` (`STUDENT` owner only, or staff roles) — Ownership-enforced detail retrieval.
+- `PATCH /api/v1/cycles/:id/applications/:applicationId/status` (`WARDEN`, `CHIEF_WARDEN`, `HOSTEL_ADMIN`, `SYSADMIN`) — Manual status update requiring `{ status, reason }` (min 10 chars) and optional `internalNotes`; blocks direct assignment of `ALLOCATED` / `WAITLISTED`.
+- `POST /api/v1/cycles/:id/applications/bulk-status` (`WARDEN`, `CHIEF_WARDEN`, `HOSTEL_ADMIN`, `SYSADMIN`) — Bulk update up to 200 applications to `UNDER_REVIEW` or `REJECTED` with one shared reason.
+- **Backfill Migration**: `node scripts/backfill-application-history.cjs` backfills initial `statusHistory` entries for legacy applications.
+
+
 
 

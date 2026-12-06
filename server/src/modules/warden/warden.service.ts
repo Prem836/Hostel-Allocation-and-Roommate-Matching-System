@@ -8,6 +8,8 @@ import {
   IWaitlistEntry,
 } from '../allocation/allocation.model.js';
 import { Bed, Room, Hostel } from '../inventory/inventory.model.js';
+import { Application } from '../cycle/cycle.model.js';
+import { ApplicationStatusService } from '../cycle/applicationStatus.service.js';
 import {
   OverrideBedAssignmentInput,
   PromoteWaitlistStudentInput,
@@ -210,12 +212,15 @@ export class WardenService {
     reason?: string
   ): Promise<{ assignment: IDraftAssignment; waitlistEntry: IWaitlistEntry }> {
     const draft = await AllocationDraft.findById(draftId);
-    if (!draft || draft.status === 'PUBLISHED') {
-      throw { status: 400, message: 'Cannot promote into an invalid or published draft' };
+    if (!draft || draft.status === 'REJECTED') {
+      throw { status: 400, message: 'Cannot promote into an invalid or rejected draft' };
     }
 
     const bed = await Bed.findById(targetBedId);
     if (!bed) throw { status: 404, message: 'Bed not found' };
+    if (draft.status === 'PUBLISHED' && bed.status !== 'VACANT') {
+      throw { status: 409, message: 'Target bed is not vacant in live inventory' };
+    }
     const room = await Room.findById(bed.roomId);
     if (!room) throw { status: 404, message: 'Room not found' };
 
@@ -250,9 +255,32 @@ export class WardenService {
     });
 
     // Update waitlist entry status
-    nextWaitlisted.status = 'OFFERED';
+    nextWaitlisted.status = draft.status === 'PUBLISHED' ? 'ACCEPTED' : 'OFFERED';
     nextWaitlisted.promotedToBedId = bed._id as Types.ObjectId;
     await nextWaitlisted.save();
+
+    // If draft is already PUBLISHED, update live bed occupancy & transition Application WAITLISTED -> ALLOCATED
+    if (draft.status === 'PUBLISHED') {
+      bed.status = 'OCCUPIED';
+      bed.currentStudentId = nextWaitlisted.studentId;
+      await bed.save();
+
+      const app = await Application.findOne({
+        cycleId: draft.cycleId,
+        studentId: nextWaitlisted.studentId,
+        institutionId: ENV.INSTITUTION_ID,
+      });
+
+      if (app && app.status !== 'ALLOCATED') {
+        await ApplicationStatusService.transition(app._id.toString(), 'ALLOCATED', {
+          actor: actorUserId || 'SYSTEM',
+          source: 'SYSTEM',
+          reason: reason || `Promoted from hostel waitlist into Room ${room.roomNumber} (Bed ${bed.bedLabel})`,
+          notificationTitle: 'Promoted from Hostel Waitlist',
+          notificationMessage: `A vacancy opened up! You have been promoted from the waitlist and allotted Room ${room.roomNumber}, Bed ${bed.bedLabel}.`,
+        });
+      }
+    }
 
     // Increment draft assignment count and decrement waitlist
     await AllocationDraft.findByIdAndUpdate(draft._id, {

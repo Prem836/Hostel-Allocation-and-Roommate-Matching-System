@@ -5,8 +5,10 @@ import { motion } from 'framer-motion';
 import { useQuery } from '@tanstack/react-query';
 import { BarChart3, Building2, CheckCircle, AlertTriangle, Users } from 'lucide-react';
 import { api } from '@/lib/api';
+import ApplicationsReviewConsole from '@/components/ApplicationsReviewConsole';
 
 export default function AdminAnalyticsPage() {
+  const [activeTab, setActiveTab] = useState<'analytics' | 'applications'>('analytics');
   const [selectedCycleId, setSelectedCycleId] = useState('');
 
   const { data: cycles } = useQuery({
@@ -40,18 +42,55 @@ export default function AdminAnalyticsPage() {
           <h1 className="text-3xl font-extrabold text-[#1e3831] mt-2">Hostel Occupancy & Satisfaction Reports</h1>
         </div>
 
-        <select
-          value={selectedCycleId}
-          onChange={(e) => setSelectedCycleId(e.target.value)}
-          className="px-3 py-2 rounded-xl border border-[#B1D3B9] bg-white text-sm font-semibold text-[#1e3831] focus:ring-1 focus:ring-[#659287] focus:outline-none"
-        >
-          {cycles?.map((c) => (
-            <option key={c._id} value={c._id}>
-              {c.title} ({c.status})
-            </option>
-          ))}
-        </select>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="inline-flex bg-[#E6F2DD] p-1 rounded-xl border border-[#B1D3B9]">
+            <button
+              type="button"
+              onClick={() => setActiveTab('analytics')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                activeTab === 'analytics' ? 'bg-white text-[#1e3831] shadow-xs' : 'text-[#3f5c53]'
+              }`}
+            >
+              Occupancy & Reports
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('applications')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                activeTab === 'applications' ? 'bg-white text-[#1e3831] shadow-xs' : 'text-[#3f5c53]'
+              }`}
+            >
+              Applications & Statuses
+            </button>
+          </div>
+          <select
+            value={selectedCycleId}
+            onChange={(e) => setSelectedCycleId(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-[#B1D3B9] bg-white text-sm font-semibold text-[#1e3831] focus:ring-1 focus:ring-[#659287] focus:outline-none"
+          >
+            {cycles?.map((c) => (
+              <option key={c._id} value={c._id}>
+                {c.title} ({c.status})
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
+
+      {activeTab === 'applications' ? (
+        selectedCycleId ? (
+          <ApplicationsReviewConsole
+            cycleId={selectedCycleId}
+            onCycleChange={setSelectedCycleId}
+            cycles={cycles}
+          />
+        ) : (
+          <div className="bg-white p-8 rounded-2xl border border-[#B1D3B9] text-center text-xs text-[#3f5c53]">
+            No allocation cycle selected.
+          </div>
+        )
+      ) : (
+        <>
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-10">
@@ -152,6 +191,8 @@ export default function AdminAnalyticsPage() {
           </div>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import { Application, AllocationCycle, IApplication } from '../cycle/cycle.model.js';
+import { ApplicationStatusService } from '../cycle/applicationStatus.service.js';
 import { ENV } from '../../config/env.js';
 
 export interface EligibilityPolicy {
@@ -57,7 +58,8 @@ export class EligibilityService {
   }
 
   /**
-   * Evaluates and updates all SUBMITTED applications for an allocation cycle in batch.
+   * Evaluates and updates all non-terminal applications for an allocation cycle in batch
+   * via ApplicationStatusService so statusHistory, audit logs, and notifications stay consistent.
    */
   static async evaluateCycleApplications(
     cycleId: string,
@@ -66,6 +68,7 @@ export class EligibilityService {
     const applications = await Application.find({
       cycleId,
       institutionId: ENV.INSTITUTION_ID,
+      status: { $in: ['SUBMITTED', 'UNDER_REVIEW', 'ELIGIBLE', 'INELIGIBLE'] },
     });
 
     let eligible = 0;
@@ -73,9 +76,22 @@ export class EligibilityService {
 
     for (const app of applications) {
       const evaluation = this.evaluateApplication(app, policy);
-      app.status = evaluation.isEligible ? 'ELIGIBLE' : 'INELIGIBLE';
-      app.ineligibilityReasons = evaluation.reasons;
-      await app.save();
+      const targetStatus = evaluation.isEligible ? 'ELIGIBLE' : 'INELIGIBLE';
+      const reason = evaluation.isEligible
+        ? 'Passed automated batch eligibility evaluation'
+        : evaluation.reasons.join('; ');
+
+      if (app.status !== targetStatus) {
+        await ApplicationStatusService.transition(app._id.toString(), targetStatus, {
+          actor: 'SYSTEM',
+          source: 'SYSTEM',
+          reason,
+          ineligibilityReasons: evaluation.reasons,
+        });
+      } else if (JSON.stringify(app.ineligibilityReasons || []) !== JSON.stringify(evaluation.reasons)) {
+        app.ineligibilityReasons = evaluation.reasons;
+        await app.save();
+      }
 
       if (evaluation.isEligible) {
         eligible++;

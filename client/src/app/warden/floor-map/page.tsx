@@ -19,11 +19,13 @@ import {
   Filter,
 } from 'lucide-react';
 import { api, getErrorMessage } from '@/lib/api';
+import ApplicationsReviewConsole from '@/components/ApplicationsReviewConsole';
 
 export default function WardenFloorMapPage() {
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
 
+  const [activeTab, setActiveTab] = useState<'bed-map' | 'applications'>('bed-map');
   const [cycleId, setCycleId] = useState('');
   const [draftId, setDraftId] = useState('');
   const [hostelId, setHostelId] = useState('');
@@ -205,6 +207,26 @@ export default function WardenFloorMapPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex bg-[#E6F2DD] p-1 rounded-xl border border-[#B1D3B9] mr-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('bed-map')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                activeTab === 'bed-map' ? 'bg-white text-[#1e3831] shadow-xs' : 'text-[#3f5c53]'
+              }`}
+            >
+              Bed Map
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('applications')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                activeTab === 'applications' ? 'bg-white text-[#1e3831] shadow-xs' : 'text-[#3f5c53]'
+              }`}
+            >
+              Applications & Statuses
+            </button>
+          </div>
           <button
             onClick={() => evaluateEligibility.mutate()}
             disabled={!cycleId || evaluateEligibility.isPending}
@@ -235,6 +257,17 @@ export default function WardenFloorMapPage() {
           </button>
         </div>
       </div>
+
+      {activeTab === 'applications' ? (
+        cycleId ? (
+          <ApplicationsReviewConsole cycleId={cycleId} onCycleChange={setCycleId} cycles={cycles} />
+        ) : (
+          <div className="bg-white p-8 rounded-2xl border border-[#B1D3B9] text-center text-xs text-[#3f5c53]">
+            Select or create an allocation cycle to review student applications.
+          </div>
+        )
+      ) : (
+        <>
 
       {/* Filter Controls */}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 mb-6 bg-white p-4 rounded-2xl border border-[#B1D3B9] shadow-xs">
@@ -552,6 +585,8 @@ export default function WardenFloorMapPage() {
           </motion.div>
         )}
       </AnimatePresence>
+      </>
+      )}
     </div>
   );
 }

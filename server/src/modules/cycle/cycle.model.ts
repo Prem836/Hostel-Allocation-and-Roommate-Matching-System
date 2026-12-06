@@ -1,7 +1,23 @@
 import { Schema, model, Document, Types } from 'mongoose';
+import {
+  APPLICATION_STATUSES,
+  ApplicationStatus,
+  STATUS_SOURCES,
+  StatusChangeSource,
+} from './applicationStatus.constants.js';
 
+export type { ApplicationStatus, StatusChangeSource };
 export type CycleStatus = 'DRAFT' | 'OPEN' | 'CLOSED' | 'PROCESSING' | 'REVIEW' | 'PUBLISHED';
-export type ApplicationStatus = 'SUBMITTED' | 'ELIGIBLE' | 'INELIGIBLE' | 'ALLOCATED' | 'WAITLISTED' | 'REJECTED';
+
+export interface IStatusHistoryEntry {
+  from: ApplicationStatus | null;
+  to: ApplicationStatus;
+  changedBy: string; // User ID or 'SYSTEM'
+  source: StatusChangeSource;
+  reason: string;
+  internalNotes?: string; // Staff-only note stripped from student responses
+  timestamp: Date;
+}
 
 export interface IHostelQuota {
   hostelId: Types.ObjectId | string;
@@ -31,6 +47,7 @@ export interface IApplication extends Document {
   cycleId: Types.ObjectId;
   studentId: Types.ObjectId;
   status: ApplicationStatus;
+  statusHistory: IStatusHistoryEntry[];
   cgpa: number;
   feeCleared: boolean;
   disciplinaryHold: boolean;
@@ -38,6 +55,7 @@ export interface IApplication extends Document {
   isAccessibleRequired: boolean;
   ineligibilityReasons: string[];
   submittedAt: Date;
+  updatedAt?: Date;
 }
 
 const AllocationCycleSchema = new Schema<IAllocationCycle>(
@@ -70,6 +88,31 @@ const AllocationCycleSchema = new Schema<IAllocationCycle>(
   { timestamps: true }
 );
 
+const StatusHistoryEntrySchema = new Schema<IStatusHistoryEntry>(
+  {
+    from: {
+      type: String,
+      enum: [...APPLICATION_STATUSES, null],
+      default: null,
+    },
+    to: {
+      type: String,
+      enum: [...APPLICATION_STATUSES],
+      required: true,
+    },
+    changedBy: { type: String, required: true },
+    source: {
+      type: String,
+      enum: [...STATUS_SOURCES],
+      required: true,
+    },
+    reason: { type: String, required: true },
+    internalNotes: { type: String },
+    timestamp: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
 const ApplicationSchema = new Schema<IApplication>(
   {
     institutionId: { type: String, required: true, index: true },
@@ -77,8 +120,12 @@ const ApplicationSchema = new Schema<IApplication>(
     studentId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     status: {
       type: String,
-      enum: ['SUBMITTED', 'ELIGIBLE', 'INELIGIBLE', 'ALLOCATED', 'WAITLISTED', 'REJECTED'],
+      enum: [...APPLICATION_STATUSES],
       default: 'SUBMITTED',
+    },
+    statusHistory: {
+      type: [StatusHistoryEntrySchema],
+      default: [],
     },
     cgpa: { type: Number, default: 0.0 },
     feeCleared: { type: Boolean, default: true },

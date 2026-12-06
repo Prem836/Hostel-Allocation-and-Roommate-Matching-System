@@ -257,8 +257,18 @@ export default function StudentHubPage() {
       <ApplicationTimeline
         application={myApp}
         cycle={cycles?.find((c) => c._id === selectedCycleId) || cycles?.[0]}
-        className="mb-6"
+        className="mb-3"
       />
+      {myApp && (
+        <div className="mb-6 flex justify-end">
+          <Link
+            href="/student/status"
+            className="text-xs font-bold text-[#659287] hover:text-[#1e3831] hover:underline transition"
+          >
+            View full status history, reasons & withdrawal options →
+          </Link>
+        </div>
+      )}
 
       {/* Step Content */}
       <AnimatePresence mode="wait">
