@@ -198,62 +198,34 @@ export default function WardenFloorMapPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between pb-6 border-b border-[#B1D3B9]/60 mb-6 gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-5 border-b border-[#B1D3B9]/60 mb-5 gap-4">
         <div>
           <span className="text-xs font-bold uppercase tracking-wider text-[#1e3831] bg-[#E6F2DD] px-3 py-1 rounded-full border border-[#B1D3B9]">
             Warden Desk
           </span>
-          <h1 className="text-3xl font-extrabold text-[#1e3831] mt-2">Room Allocation & Floor Review</h1>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1e3831] mt-2">
+            Room Allocation & Floor Review
+          </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex bg-[#E6F2DD] p-1 rounded-xl border border-[#B1D3B9] mr-1">
-            <button
-              type="button"
-              onClick={() => setActiveTab('bed-map')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                activeTab === 'bed-map' ? 'bg-white text-[#1e3831] shadow-xs' : 'text-[#3f5c53]'
-              }`}
-            >
-              Bed Map
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('applications')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                activeTab === 'applications' ? 'bg-white text-[#1e3831] shadow-xs' : 'text-[#3f5c53]'
-              }`}
-            >
-              Applications & Statuses
-            </button>
-          </div>
+        <div className="inline-flex bg-[#E6F2DD] p-1 rounded-xl border border-[#B1D3B9] shrink-0 self-start sm:self-auto">
           <button
-            onClick={() => evaluateEligibility.mutate()}
-            disabled={!cycleId || evaluateEligibility.isPending}
-            className="px-3.5 py-2 bg-white border border-[#B1D3B9] hover:bg-[#E6F2DD]/50 rounded-xl text-xs font-bold text-[#1e3831] transition"
+            type="button"
+            onClick={() => setActiveTab('bed-map')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition ${
+              activeTab === 'bed-map' ? 'bg-white text-[#1e3831] shadow-xs' : 'text-[#3f5c53] hover:text-[#1e3831]'
+            }`}
           >
-            1. Check Eligibility
+            Bed Map
           </button>
           <button
-            onClick={() => runAllocation.mutate()}
-            disabled={!cycleId || runAllocation.isPending}
-            className="px-3.5 py-2 bg-[#659287] hover:bg-[#527a70] text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
+            type="button"
+            onClick={() => setActiveTab('applications')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition ${
+              activeTab === 'applications' ? 'bg-white text-[#1e3831] shadow-xs' : 'text-[#3f5c53] hover:text-[#1e3831]'
+            }`}
           >
-            <Play className="w-3.5 h-3.5" /> 2. Generate Draft
-          </button>
-          <button
-            onClick={() => approveDraft.mutate()}
-            disabled={!draftId || approveDraft.isPending}
-            className="px-3.5 py-2 bg-[#88BDA4] hover:bg-[#73a990] disabled:opacity-40 text-[#1e3831] font-bold rounded-xl text-xs flex items-center gap-1.5 transition"
-          >
-            <Check className="w-3.5 h-3.5" /> 3. Approve Draft
-          </button>
-          <button
-            onClick={() => publishDraft.mutate()}
-            disabled={!draftId || publishDraft.isPending}
-            className="px-3.5 py-2 bg-[#1e3831] hover:bg-[#2e5248] disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition"
-          >
-            <Send className="w-3.5 h-3.5" /> 4. Publish to Students
+            Applications & Statuses
           </button>
         </div>
       </div>
@@ -268,6 +240,42 @@ export default function WardenFloorMapPage() {
         )
       ) : (
         <>
+          {/* Sequential Allocation Workflow Action Bar */}
+          <div className="bg-white px-4 py-3 rounded-2xl border border-[#B1D3B9] shadow-xs mb-5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#659287]">
+              Allocation Workflow
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => evaluateEligibility.mutate()}
+                disabled={!cycleId || evaluateEligibility.isPending}
+                className="px-3.5 py-2 bg-white border border-[#B1D3B9] hover:bg-[#E6F2DD]/50 rounded-xl text-xs font-bold text-[#1e3831] whitespace-nowrap transition"
+              >
+                1. Check Eligibility
+              </button>
+              <button
+                onClick={() => runAllocation.mutate()}
+                disabled={!cycleId || runAllocation.isPending}
+                className="px-3.5 py-2 bg-[#659287] hover:bg-[#527a70] text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs whitespace-nowrap transition"
+              >
+                <Play className="w-3.5 h-3.5" /> 2. Generate Draft
+              </button>
+              <button
+                onClick={() => approveDraft.mutate()}
+                disabled={!draftId || approveDraft.isPending}
+                className="px-3.5 py-2 bg-[#88BDA4] hover:bg-[#73a990] disabled:opacity-40 text-[#1e3831] font-bold rounded-xl text-xs flex items-center gap-1.5 whitespace-nowrap transition"
+              >
+                <Check className="w-3.5 h-3.5" /> 3. Approve Draft
+              </button>
+              <button
+                onClick={() => publishDraft.mutate()}
+                disabled={!draftId || publishDraft.isPending}
+                className="px-3.5 py-2 bg-[#1e3831] hover:bg-[#2e5248] disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition"
+              >
+                <Send className="w-3.5 h-3.5" /> 4. Publish to Students
+              </button>
+            </div>
+          </div>
 
       {/* Filter Controls */}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 mb-6 bg-white p-4 rounded-2xl border border-[#B1D3B9] shadow-xs">

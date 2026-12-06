@@ -33,22 +33,24 @@ export default function AdminAnalyticsPage() {
   });
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-8 pb-4 border-b border-[#B1D3B9]/60 gap-4">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between mb-6 pb-5 border-b border-[#B1D3B9]/60 gap-4">
         <div>
           <span className="px-3 py-1 bg-[#E6F2DD] text-[#1e3831] text-xs font-bold rounded-full uppercase border border-[#B1D3B9]">
             Campus Overview
           </span>
-          <h1 className="text-3xl font-extrabold text-[#1e3831] mt-2">Hostel Occupancy & Satisfaction Reports</h1>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1e3831] mt-2">
+            Hostel Occupancy & Satisfaction Reports
+          </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex bg-[#E6F2DD] p-1 rounded-xl border border-[#B1D3B9]">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 shrink-0 self-start lg:self-auto">
+          <div className="inline-flex bg-[#E6F2DD] p-1 rounded-xl border border-[#B1D3B9] shrink-0">
             <button
               type="button"
               onClick={() => setActiveTab('analytics')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                activeTab === 'analytics' ? 'bg-white text-[#1e3831] shadow-xs' : 'text-[#3f5c53]'
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition ${
+                activeTab === 'analytics' ? 'bg-white text-[#1e3831] shadow-xs' : 'text-[#3f5c53] hover:text-[#1e3831]'
               }`}
             >
               Occupancy & Reports
@@ -56,8 +58,8 @@ export default function AdminAnalyticsPage() {
             <button
               type="button"
               onClick={() => setActiveTab('applications')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                activeTab === 'applications' ? 'bg-white text-[#1e3831] shadow-xs' : 'text-[#3f5c53]'
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition ${
+                activeTab === 'applications' ? 'bg-white text-[#1e3831] shadow-xs' : 'text-[#3f5c53] hover:text-[#1e3831]'
               }`}
             >
               Applications & Statuses
@@ -66,7 +68,7 @@ export default function AdminAnalyticsPage() {
           <select
             value={selectedCycleId}
             onChange={(e) => setSelectedCycleId(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-[#B1D3B9] bg-white text-sm font-semibold text-[#1e3831] focus:ring-1 focus:ring-[#659287] focus:outline-none"
+            className="px-3 py-2 rounded-xl border border-[#B1D3B9] bg-white text-xs sm:text-sm font-semibold text-[#1e3831] focus:ring-1 focus:ring-[#659287] focus:outline-none whitespace-nowrap shrink-0"
           >
             {cycles?.map((c) => (
               <option key={c._id} value={c._id}>
@@ -79,11 +81,7 @@ export default function AdminAnalyticsPage() {
 
       {activeTab === 'applications' ? (
         selectedCycleId ? (
-          <ApplicationsReviewConsole
-            cycleId={selectedCycleId}
-            onCycleChange={setSelectedCycleId}
-            cycles={cycles}
-          />
+          <ApplicationsReviewConsole cycleId={selectedCycleId} />
         ) : (
           <div className="bg-white p-8 rounded-2xl border border-[#B1D3B9] text-center text-xs text-[#3f5c53]">
             No allocation cycle selected.

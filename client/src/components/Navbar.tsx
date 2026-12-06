@@ -68,20 +68,22 @@ export function Navbar() {
     <header className="no-print sticky top-0 z-40 w-full backdrop-blur-md bg-[#E6F2DD]/90 border-b border-[#B1D3B9]/80 shadow-xs">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         {/* Brand */}
-        <Link href="/" className="flex items-center gap-2.5 group">
+        <Link href="/" className="flex items-center gap-2.5 group shrink-0">
           <div className="w-9 h-9 rounded-xl bg-[#659287] text-white flex items-center justify-center font-bold text-base shadow-sm group-hover:bg-[#527a70] transition-colors">
             H
           </div>
           <div>
-            <p className="text-sm font-bold text-[#1e3831] leading-none tracking-tight">Campus Residence Portal</p>
-            <p className="text-[11px] font-medium text-[#659287] mt-0.5">
+            <p className="text-sm font-bold text-[#1e3831] leading-none tracking-tight whitespace-nowrap">
+              Campus Residence Portal
+            </p>
+            <p className="text-[11px] font-medium text-[#659287] mt-0.5 hidden xl:block whitespace-nowrap">
               Hostel Allotment & Roommate Matching
             </p>
           </div>
         </Link>
 
         {/* Desktop Nav */}
-        <nav className="hidden lg:flex items-center gap-1 bg-[#ffffff]/90 p-1 rounded-xl border border-[#B1D3B9]/70 shadow-xs">
+        <nav className="hidden lg:flex items-center gap-0.5 bg-[#ffffff]/90 p-1 rounded-xl border border-[#B1D3B9]/70 shadow-xs">
           {NAV_LINKS.filter((item) => {
             if (item.href === '/warden/floor-map' || item.href === '/admin/analytics') {
               return user && ['WARDEN', 'CHIEF_WARDEN', 'HOSTEL_ADMIN', 'SYSADMIN'].includes(user.role);
@@ -94,7 +96,7 @@ export function Navbar() {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`relative px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                className={`relative px-2.5 xl:px-3 py-1.5 rounded-lg text-[11px] xl:text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
                   active ? 'text-[#1e3831]' : 'text-[#3f5c53] hover:text-[#1e3831]'
                 }`}
               >
@@ -105,7 +107,7 @@ export function Navbar() {
                     className="absolute inset-0 bg-[#E6F2DD] rounded-lg border border-[#88BDA4]/60 -z-0"
                   />
                 )}
-                <Icon className="w-3.5 h-3.5 relative z-10 text-[#659287]" />
+                <Icon className="w-3.5 h-3.5 relative z-10 text-[#659287] shrink-0" />
                 <span className="relative z-10">{item.label}</span>
               </Link>
             );
