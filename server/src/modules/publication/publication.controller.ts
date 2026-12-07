@@ -70,6 +70,27 @@ export class PublicationController {
     }
   }
 
+  static async markNotificationAsRead(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const updated = await PublicationService.markNotificationAsRead(
+        req.params.notificationId,
+        req.user!.userId
+      );
+      res.status(200).json({ success: true, data: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  static async markAllNotificationsAsRead(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await PublicationService.markAllNotificationsAsRead(req.user!.userId);
+      res.status(200).json({ success: true, data: result });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   // M9.4: Occupancy Heatmap Analytics
   static async getOccupancyHeatmap(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {

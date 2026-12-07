@@ -569,6 +569,48 @@ describe('Application Status State Machine & Tracking Tests', () => {
       expect(lastEntry?.from).toBe('WAITLISTED');
       expect(lastEntry?.to).toBe('ALLOCATED');
       expect(lastEntry?.source).toBe('SYSTEM');
+
+      // Mark notifications as read removes them from GET /publication/notifications
+      const listBeforeRes = await request(app)
+        .get('/api/v1/publication/notifications')
+        .set('Authorization', `Bearer ${student1Token}`);
+      expect(listBeforeRes.status).toBe(200);
+      expect(listBeforeRes.body.data.length).toBeGreaterThanOrEqual(2);
+      const targetNotifId = listBeforeRes.body.data[0]._id;
+
+      // Cross-user mark-as-read must return 404
+      const crossReadRes = await request(app)
+        .patch(`/api/v1/publication/notifications/${targetNotifId}/read`)
+        .set('Authorization', `Bearer ${student2Token}`);
+      expect(crossReadRes.status).toBe(404);
+
+      // Student 1 marks one notification read -> removed from unread list
+      const singleReadRes = await request(app)
+        .patch(`/api/v1/publication/notifications/${targetNotifId}/read`)
+        .set('Authorization', `Bearer ${student1Token}`);
+      expect(singleReadRes.status).toBe(200);
+      expect(singleReadRes.body.data.isRead).toBe(true);
+
+      const listAfterSingleRes = await request(app)
+        .get('/api/v1/publication/notifications')
+        .set('Authorization', `Bearer ${student1Token}`);
+      expect(listAfterSingleRes.body.data.some((n: any) => n._id === targetNotifId)).toBe(false);
+
+      // Mark all read clears remaining notifications for Student 1 only
+      const readAllRes = await request(app)
+        .patch('/api/v1/publication/notifications/read-all')
+        .set('Authorization', `Bearer ${student1Token}`);
+      expect(readAllRes.status).toBe(200);
+
+      const listAfterAllRes = await request(app)
+        .get('/api/v1/publication/notifications')
+        .set('Authorization', `Bearer ${student1Token}`);
+      expect(listAfterAllRes.body.data).toHaveLength(0);
+
+      const student2ListRes = await request(app)
+        .get('/api/v1/publication/notifications')
+        .set('Authorization', `Bearer ${student2Token}`);
+      expect(student2ListRes.body.data.length).toBeGreaterThanOrEqual(1);
     }, 30000);
   });
 });

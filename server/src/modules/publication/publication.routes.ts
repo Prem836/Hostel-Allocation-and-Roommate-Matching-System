@@ -29,6 +29,8 @@ router.get(
 
 // M9.3: In-app notifications
 router.get('/notifications', authenticate, PublicationController.getMyNotifications);
+router.patch('/notifications/read-all', authenticate, PublicationController.markAllNotificationsAsRead);
+router.patch('/notifications/:notificationId/read', authenticate, PublicationController.markNotificationAsRead);
 
 // M9.4 & M9.5: Admin / Dean / Warden Analytics
 router.get(

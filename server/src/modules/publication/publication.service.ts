@@ -440,12 +440,39 @@ export class PublicationService {
   }
 
   /**
-   * M9.3: Get user's in-app notifications
+   * M9.3: Get user's unread in-app notifications
    */
   static async getUserNotifications(userId: string) {
-    return await Notification.find({ userId, institutionId: ENV.INSTITUTION_ID })
+    return await Notification.find({
+      userId,
+      institutionId: ENV.INSTITUTION_ID,
+      isRead: { $ne: true },
+    })
       .sort({ sentAt: -1 })
       .limit(50);
+  }
+
+  static async markNotificationAsRead(notificationId: string, userId: string) {
+    if (!Types.ObjectId.isValid(notificationId)) {
+      throw { status: 400, message: 'Invalid notification ID' };
+    }
+    const updated = await Notification.findOneAndUpdate(
+      { _id: notificationId, userId, institutionId: ENV.INSTITUTION_ID },
+      { $set: { isRead: true } },
+      { new: true }
+    );
+    if (!updated) {
+      throw { status: 404, message: 'Notification not found' };
+    }
+    return updated;
+  }
+
+  static async markAllNotificationsAsRead(userId: string) {
+    const res = await Notification.updateMany(
+      { userId, institutionId: ENV.INSTITUTION_ID, isRead: { $ne: true } },
+      { $set: { isRead: true } }
+    );
+    return { markedCount: res.modifiedCount };
   }
 
   /**

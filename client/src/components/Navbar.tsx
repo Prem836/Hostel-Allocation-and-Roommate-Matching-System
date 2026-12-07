@@ -21,9 +21,11 @@ import {
   Users,
   Sun,
   Moon,
+  Check,
+  CheckCheck,
   type LucideIcon,
 } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/authStore';
 import { useTheme } from '@/components/ThemeProvider';
 import { api } from '@/lib/api';
@@ -60,6 +62,7 @@ export function Navbar() {
   const { theme, toggleTheme } = useTheme();
   const shouldReduceMotion = useReducedMotion();
 
+  const queryClient = useQueryClient();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -105,6 +108,26 @@ export function Navbar() {
     },
     enabled: !!user,
     refetchInterval: isTabVisible ? 30_000 : false,
+  });
+
+  const markReadMutation = useMutation({
+    mutationFn: (notificationId: string) =>
+      api.patch(`/publication/notifications/${notificationId}/read`),
+    onSuccess: (_data, notificationId) => {
+      queryClient.setQueryData<NotificationItem[]>(
+        ['my-notifications', user?._id],
+        (prev) => (prev ? prev.filter((item) => item._id !== notificationId) : [])
+      );
+      queryClient.invalidateQueries({ queryKey: ['my-notifications', user?._id] });
+    },
+  });
+
+  const markAllReadMutation = useMutation({
+    mutationFn: () => api.patch('/publication/notifications/read-all'),
+    onSuccess: () => {
+      queryClient.setQueryData<NotificationItem[]>(['my-notifications', user?._id], []);
+      queryClient.invalidateQueries({ queryKey: ['my-notifications', user?._id] });
+    },
   });
 
   const handleLogout = async () => {
@@ -219,23 +242,48 @@ export function Navbar() {
                       transition={{ duration: 0.16 }}
                       className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] glass-strong p-4 z-50 shadow-2xl"
                     >
-                      <div className="flex items-center justify-between mb-3 border-b border-border/15 pb-2">
-                        <span className="text-xs font-bold uppercase tracking-wider text-text">
-                          Campus Notices
-                        </span>
-                        <span className="text-[11px] font-semibold text-cyan">
-                          {notifCount} updates
-                        </span>
+                      <div className="flex items-center justify-between gap-2 mb-3 border-b border-border/15 pb-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold uppercase tracking-wider text-text">
+                            Campus Notices
+                          </span>
+                          <span className="text-[11px] font-semibold text-cyan">
+                            ({notifCount})
+                          </span>
+                        </div>
+                        {notifCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => markAllReadMutation.mutate()}
+                            disabled={markAllReadMutation.isPending}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold text-cyan hover:bg-surface/65 transition disabled:opacity-50"
+                          >
+                            <CheckCheck className="w-3.5 h-3.5" />
+                            Mark all read
+                          </button>
+                        )}
                       </div>
                       <div className="space-y-2 max-h-64 overflow-y-auto">
                         {notifications && notifications.length > 0 ? (
                           notifications.map((n) => (
                             <div
                               key={n._id}
-                              className="p-2.5 rounded-xl bg-surface/55 border border-border/15 text-xs"
+                              className="p-2.5 rounded-xl bg-surface/55 border border-border/15 text-xs flex items-start justify-between gap-2"
                             >
-                              <p className="font-semibold text-text">{n.title}</p>
-                              <p className="text-muted mt-0.5 leading-snug">{n.message}</p>
+                              <div className="min-w-0 flex-1">
+                                <p className="font-semibold text-text">{n.title}</p>
+                                <p className="text-muted mt-0.5 leading-snug">{n.message}</p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => markReadMutation.mutate(n._id)}
+                                disabled={markReadMutation.isPending}
+                                aria-label="Mark notification as read"
+                                title="Mark as read"
+                                className="p-1.5 rounded-lg text-muted hover:text-success hover:bg-success/15 border border-transparent hover:border-success/30 transition shrink-0 disabled:opacity-50"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                              </button>
                             </div>
                           ))
                         ) : (

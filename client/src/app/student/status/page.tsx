@@ -24,6 +24,7 @@ import {
   MapPin,
   Home,
   ShieldCheck,
+  CheckCheck,
 } from 'lucide-react';
 import { api, getErrorMessage } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
@@ -161,6 +162,28 @@ export default function StudentApplicationStatusPage() {
     },
     enabled: !!user,
     refetchInterval: pollInterval,
+  });
+
+  const markReadMutation = useMutation({
+    mutationFn: (notificationId: string) =>
+      api.patch(`/publication/notifications/${notificationId}/read`),
+    onSuccess: (_data, notificationId) => {
+      queryClient.setQueryData<NotificationRecord[]>(
+        ['my-notifications', user?._id],
+        (prev) => (prev ? prev.filter((item) => item._id !== notificationId) : [])
+      );
+      queryClient.invalidateQueries({ queryKey: ['my-notifications', user?._id] });
+    },
+    onError: (err) => setBanner({ type: 'error', text: getErrorMessage(err) }),
+  });
+
+  const markAllReadMutation = useMutation({
+    mutationFn: () => api.patch('/publication/notifications/read-all'),
+    onSuccess: () => {
+      queryClient.setQueryData<NotificationRecord[]>(['my-notifications', user?._id], []);
+      queryClient.invalidateQueries({ queryKey: ['my-notifications', user?._id] });
+    },
+    onError: (err) => setBanner({ type: 'error', text: getErrorMessage(err) }),
   });
 
   const withdrawMutation = useMutation({
@@ -633,10 +656,23 @@ export default function StudentApplicationStatusPage() {
             </Card>
 
             <Card strong className="p-6">
-              <h2 className="text-base font-extrabold text-text flex items-center gap-2 mb-5 pb-3 border-b border-border/15">
-                <Bell className="w-4 h-4 text-text" />
-                Recent Notifications
-              </h2>
+              <div className="flex items-center justify-between gap-2 mb-5 pb-3 border-b border-border/15">
+                <h2 className="text-base font-extrabold text-text flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-text" />
+                  Recent Notifications
+                </h2>
+                {notifications && notifications.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => markAllReadMutation.mutate()}
+                    disabled={markAllReadMutation.isPending}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-cyan hover:bg-surface/65 transition disabled:opacity-50"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" />
+                    Mark all read
+                  </button>
+                )}
+              </div>
               <div className="space-y-2.5 max-h-96 overflow-y-auto">
                 {notifications && notifications.length > 0 ? (
                   notifications.slice(0, 12).map((n) => (
@@ -646,16 +682,28 @@ export default function StudentApplicationStatusPage() {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <p className="font-bold text-text">{n.title}</p>
-                        <span className="text-[10px] text-muted shrink-0">
-                          {new Date(n.sentAt).toLocaleDateString()}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[10px] text-muted">
+                            {new Date(n.sentAt).toLocaleDateString()}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => markReadMutation.mutate(n._id)}
+                            disabled={markReadMutation.isPending}
+                            aria-label="Mark notification as read"
+                            title="Mark as read"
+                            className="p-1 rounded-lg text-muted hover:text-success hover:bg-success/15 border border-transparent hover:border-success/30 transition disabled:opacity-50"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                       <p className="text-muted leading-snug">{n.message}</p>
                     </div>
                   ))
                 ) : (
                   <p className="text-xs text-muted text-center py-6">
-                    No notifications received yet.
+                    No unread notifications right now.
                   </p>
                 )}
               </div>
