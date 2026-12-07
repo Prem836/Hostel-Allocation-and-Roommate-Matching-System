@@ -149,22 +149,20 @@ export default function Home() {
         initial={shouldReduceMotion ? undefined : { opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35, ease: 'easeOut' }}
-        className="text-center max-w-3xl mx-auto pt-2"
+        className="text-center max-w-4xl mx-auto pt-2"
       >
         <Badge variant="primary" className="mb-5 px-3.5 py-1">
           <Sparkles className="w-3.5 h-3.5 text-cyan" />
           Student Housing & Campus Life Office
         </Badge>
 
-        <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-text leading-[1.1]">
+        <h1 className="text-[clamp(1.85rem,4vw,3.15rem)] font-extrabold tracking-[-0.01em] text-text leading-[1.15] [text-wrap:balance]">
           Fair Room Allotment &amp;{' '}
-          <span className="text-text/90 underline decoration-border/35 underline-offset-8">
-            Thoughtful Roommate Pairing
-          </span>
+          <span className="text-text/95">Thoughtful Roommate Pairing</span>
         </h1>
 
-        <p className="mt-5 text-sm sm:text-lg text-muted leading-relaxed max-w-2xl mx-auto">
-          Apply for semester residence allocations, rank preferred hostel halls, complete your encrypted living habits survey, and track live status updates in one frosted glass portal.
+        <p className="mt-5 text-sm sm:text-base md:text-lg text-text/85 leading-relaxed max-w-2xl mx-auto [text-wrap:balance] hero-subtitle-shadow">
+          Apply for semester residence allocations, rank preferred hostel halls, complete your encrypted living habits survey, and track live status updates in one place.
         </p>
 
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3.5">

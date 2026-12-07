@@ -34,11 +34,12 @@
 
   --photo-overlay: linear-gradient(
     180deg,
-    rgba(10, 14, 22, 0.48) 0%,
-    rgba(10, 14, 22, 0.58) 52%,
-    rgba(8, 10, 16, 0.72) 100%
+    rgba(10, 14, 22, 0.58) 0%,
+    rgba(10, 14, 22, 0.68) 45%,
+    rgba(8, 10, 16, 0.74) 100%
   );
   --photo-fallback-bg: radial-gradient(circle at 75% 25%, #2a3447 0%, #141923 55%, #0b0e14 100%);
+  --subtitle-shadow: 0 2px 14px rgba(0, 0, 0, 0.6);
 }
 
 [data-theme='light'] {
@@ -72,11 +73,12 @@
 
   --photo-overlay: linear-gradient(
     180deg,
-    rgba(241, 245, 249, 0.54) 0%,
-    rgba(235, 241, 248, 0.66) 52%,
-    rgba(226, 234, 244, 0.8) 100%
+    rgba(241, 245, 249, 0.64) 0%,
+    rgba(235, 241, 248, 0.74) 48%,
+    rgba(226, 234, 244, 0.82) 100%
   );
   --photo-fallback-bg: radial-gradient(circle at 75% 25%, #dbe4f0 0%, #c8d4e3 55%, #b4c2d4 100%);
+  --subtitle-shadow: 0 1px 10px rgba(255, 255, 255, 0.7);
 }
 
 @layer base {
@@ -139,6 +141,10 @@
     }
   }
 
+  .hero-subtitle-shadow {
+    text-shadow: var(--subtitle-shadow);
+  }
+
   .skeleton-shimmer {
     background: linear-gradient(
       90deg,
@@ -170,6 +176,10 @@
     scroll-behavior: auto;
   }
   .campus-zoom-layer,
+  .hero-subtitle-shadow {
+    text-shadow: var(--subtitle-shadow);
+  }
+
   .skeleton-shimmer {
     animation: none !important;
     transform: none !important;
