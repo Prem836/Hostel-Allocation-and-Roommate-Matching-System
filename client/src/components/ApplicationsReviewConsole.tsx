@@ -1,14 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Search,
   History,
   Edit3,
-  CheckCircle2,
-  AlertCircle,
   X,
   ChevronLeft,
   ChevronRight,
@@ -23,11 +21,61 @@ import {
   getAllowedStaffTransitions,
   getStatusMeta,
 } from '@/lib/statusConstants';
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  Input,
+  Modal,
+  Select,
+  TableSkeleton,
+  Textarea,
+  Toast,
+} from '@/components/ui';
+
+export interface CycleRef {
+  _id: string;
+  title: string;
+  status: string;
+}
+
+interface StatusHistoryEntry {
+  from?: string | null;
+  to: string;
+  source: string;
+  reason: string;
+  changedBy: string;
+  internalNotes?: string;
+  timestamp: string;
+}
+
+interface StaffApplicationRow {
+  _id: string;
+  status: ApplicationStatus;
+  cgpa?: number;
+  submittedAt: string;
+  updatedAt?: string;
+  statusHistory?: StatusHistoryEntry[];
+  studentId?: {
+    fullName?: string;
+    email?: string;
+    registrationNumber?: string;
+  };
+}
+
+interface ApplicationsMeta {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  statusCounts: Record<string, number>;
+}
 
 export interface ApplicationsReviewConsoleProps {
   cycleId: string;
   onCycleChange?: (cycleId: string) => void;
-  cycles?: any[];
+  cycles?: CycleRef[];
 }
 
 export default function ApplicationsReviewConsole({
@@ -37,6 +85,7 @@ export default function ApplicationsReviewConsole({
 }: ApplicationsReviewConsoleProps) {
   const queryClient = useQueryClient();
   const { user } = useAuthStore();
+  const shouldReduceMotion = useReducedMotion();
   const isSysAdmin = user?.role === 'SYSADMIN';
 
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -45,8 +94,8 @@ export default function ApplicationsReviewConsole({
   const limit = 15;
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [historyDrawerApp, setHistoryDrawerApp] = useState<any | null>(null);
-  const [editModalApp, setEditModalApp] = useState<any | null>(null);
+  const [historyDrawerApp, setHistoryDrawerApp] = useState<StaffApplicationRow | null>(null);
+  const [editModalApp, setEditModalApp] = useState<StaffApplicationRow | null>(null);
   const [targetStatus, setTargetStatus] = useState<ApplicationStatus | ''>('');
   const [reason, setReason] = useState('');
   const [internalNotes, setInternalNotes] = useState('');
@@ -55,7 +104,19 @@ export default function ApplicationsReviewConsole({
   const [bulkReason, setBulkReason] = useState('');
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  const { data: responseData, isLoading } = useQuery({
+  useEffect(() => {
+    if (!historyDrawerApp) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHistoryDrawerApp(null);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [historyDrawerApp]);
+
+  const { data: responseData, isLoading, isError, error } = useQuery<{
+    data: StaffApplicationRow[];
+    meta: ApplicationsMeta;
+  }>({
     queryKey: ['staff-applications', cycleId, statusFilter, searchQuery, page],
     queryFn: async () => {
       const res = await api.get(`/cycles/${cycleId}/applications`, {
@@ -66,16 +127,7 @@ export default function ApplicationsReviewConsole({
           limit,
         },
       });
-      return res.data as {
-        data: any[];
-        meta: {
-          total: number;
-          page: number;
-          limit: number;
-          totalPages: number;
-          statusCounts: Record<string, number>;
-        };
-      };
+      return res.data as { data: StaffApplicationRow[]; meta: ApplicationsMeta };
     },
     enabled: !!cycleId,
   });
@@ -86,6 +138,7 @@ export default function ApplicationsReviewConsole({
 
   const updateStatusMutation = useMutation({
     mutationFn: async () => {
+      if (!editModalApp) throw new Error('No application selected');
       const res = await api.patch(`/cycles/${cycleId}/applications/${editModalApp._id}/status`, {
         status: targetStatus,
         reason: reason.trim(),
@@ -111,7 +164,7 @@ export default function ApplicationsReviewConsole({
         status: bulkActionStatus,
         reason: bulkReason.trim(),
       });
-      return res.data.data;
+      return res.data.data as { updatedCount: number; failedCount: number };
     },
     onSuccess: (res) => {
       setBanner({
@@ -142,8 +195,8 @@ export default function ApplicationsReviewConsole({
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  const openUpdateModal = (app: any) => {
-    const allowed = getAllowedStaffTransitions(app.status as ApplicationStatus, isSysAdmin);
+  const openUpdateModal = (app: StaffApplicationRow) => {
+    const allowed = getAllowedStaffTransitions(app.status, isSysAdmin);
     setEditModalApp(app);
     setTargetStatus(allowed[0] || '');
     setReason('');
@@ -152,38 +205,39 @@ export default function ApplicationsReviewConsole({
 
   return (
     <div className="space-y-5">
-      {/* Header & Optional Cycle Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-[#B1D3B9] shadow-xs">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-[#E6F2DD] text-[#659287] flex items-center justify-center border border-[#B1D3B9]">
+      {/* Header */}
+      <Card className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-surface-elevated/80 text-text flex items-center justify-center border border-border/20 shrink-0">
             <Users className="w-4 h-4" />
           </div>
           <div>
-            <h2 className="text-base font-extrabold text-[#1e3831]">Applicant Status Register</h2>
-            <p className="text-[11px] text-[#3f5c53]">
+            <h2 className="text-base font-extrabold text-text">Applicant Status Register</h2>
+            <p className="text-[11px] text-muted">
               Inspect policy clearance, review appeals, and record audited status updates.
             </p>
           </div>
         </div>
 
         {cycles && onCycleChange && (
-          <select
+          <Select
+            aria-label="Select cycle"
             value={cycleId}
             onChange={(e) => {
               onCycleChange(e.target.value);
               setPage(1);
               setSelectedIds([]);
             }}
-            className="px-3 py-2 rounded-xl border border-[#B1D3B9] bg-white text-xs font-semibold text-[#1e3831]"
+            className="min-w-[220px]"
           >
             {cycles.map((c) => (
               <option key={c._id} value={c._id}>
                 {c.title} ({c.status})
               </option>
             ))}
-          </select>
+          </Select>
         )}
-      </div>
+      </Card>
 
       {/* Summary Chips */}
       <div className="flex flex-wrap gap-2">
@@ -193,16 +247,14 @@ export default function ApplicationsReviewConsole({
             setStatusFilter('ALL');
             setPage(1);
           }}
-          className={`px-3 py-1.5 rounded-full text-xs font-bold border transition flex items-center gap-1.5 ${
+          className={`px-3 py-1.5 rounded-pill text-xs font-bold border transition flex items-center gap-1.5 ${
             statusFilter === 'ALL'
-              ? 'bg-[#1e3831] text-white border-[#1e3831]'
-              : 'bg-white text-[#1e3831] border-[#B1D3B9] hover:bg-[#E6F2DD]/50'
+              ? 'bg-pill-active text-pill-active-text border-border/35 shadow-sm'
+              : 'bg-surface/50 border-border/20 text-text hover:border-border/35'
           }`}
         >
           <span>All</span>
-          <span className="px-1.5 py-0.2 rounded-full bg-white/20 text-[10px]">
-            {statusCounts.ALL ?? 0}
-          </span>
+          <span className="text-[10px] opacity-80">({statusCounts.ALL ?? 0})</span>
         </button>
 
         {APPLICATION_STATUSES.map((st) => {
@@ -217,10 +269,10 @@ export default function ApplicationsReviewConsole({
                 setStatusFilter(st);
                 setPage(1);
               }}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold border transition flex items-center gap-1.5 ${
+              className={`px-3 py-1.5 rounded-pill text-xs font-bold border transition flex items-center gap-1.5 ${
                 active
-                  ? 'ring-2 ring-[#659287] ' + stMeta.badgeClass
-                  : stMeta.badgeClass + ' opacity-85 hover:opacity-100'
+                  ? `ring-2 ring-primary ${stMeta.badgeClass}`
+                  : `${stMeta.badgeClass} opacity-85 hover:opacity-100`
               }`}
             >
               <span className={`w-1.5 h-1.5 rounded-full ${stMeta.dotClass}`} />
@@ -231,58 +283,36 @@ export default function ApplicationsReviewConsole({
         })}
       </div>
 
-      {/* Banner */}
-      <AnimatePresence>
-        {banner && (
-          <motion.div
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            className={`p-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 ${
-              banner.type === 'success'
-                ? 'bg-[#E6F2DD] border-[#88BDA4] text-[#1e3831]'
-                : 'bg-rose-50 border-rose-200 text-rose-800'
-            }`}
-          >
-            <div className="flex items-center gap-2">
-              {banner.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 text-[#659287]" />
-              ) : (
-                <AlertCircle className="w-4 h-4 text-rose-600" />
-              )}
-              <span>{banner.text}</span>
-            </div>
-            <button type="button" onClick={() => setBanner(null)}>
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <Toast
+        message={banner?.text ?? null}
+        type={banner?.type === 'success' ? 'success' : 'error'}
+        onDismiss={() => setBanner(null)}
+      />
 
-      {/* Search + Bulk Actions Bar */}
-      <div className="bg-white p-3.5 rounded-2xl border border-[#B1D3B9] shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      {/* Search & Bulk Actions */}
+      <Card className="p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1">
-          <div className="relative flex-1 max-w-sm">
-            <Search className="w-4 h-4 text-[#659287] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
+          <div className="flex-1 max-w-sm">
+            <Input
+              aria-label="Search student name or registration number"
+              icon={<Search className="w-4 h-4" />}
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
                 setPage(1);
               }}
               placeholder="Search student name or registration no..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#B1D3B9] text-xs font-medium text-[#1e3831] focus:outline-none focus:ring-1 focus:ring-[#659287]"
             />
           </div>
 
-          <select
+          <Select
+            aria-label="Filter by status"
             value={statusFilter}
             onChange={(e) => {
               setStatusFilter(e.target.value);
               setPage(1);
             }}
-            className="px-3 py-2 rounded-xl border border-[#B1D3B9] bg-white text-xs font-semibold text-[#1e3831]"
+            className="sm:w-48"
           >
             <option value="ALL">All Statuses</option>
             {APPLICATION_STATUSES.map((st) => (
@@ -290,403 +320,393 @@ export default function ApplicationsReviewConsole({
                 {getStatusMeta(st).label}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
-        {/* Bulk Selection Actions */}
         {selectedIds.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 bg-[#E6F2DD]/60 px-3 py-2 rounded-xl border border-[#88BDA4]">
-            <span className="text-xs font-bold text-[#1e3831]">{selectedIds.length} selected</span>
-            <button
+          <div className="flex flex-wrap items-center gap-2 bg-primary/15 px-3 py-2 rounded-xl border border-primary/35">
+            <span className="text-xs font-bold text-text">{selectedIds.length} selected</span>
+            <Button
               type="button"
+              size="sm"
+              variant="secondary"
               onClick={() => {
                 setBulkActionStatus('UNDER_REVIEW');
                 setBulkReason('');
               }}
-              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold transition"
             >
               Move to Under Review
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
+              size="sm"
+              variant="danger"
               onClick={() => {
                 setBulkActionStatus('REJECTED');
                 setBulkReason('');
               }}
-              className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition"
             >
               Reject
-            </button>
+            </Button>
             <button
               type="button"
               onClick={() => setSelectedIds([])}
-              className="text-[11px] font-bold text-[#3f5c53] hover:underline ml-1"
+              className="text-[11px] font-bold text-muted hover:text-text hover:underline ml-1"
             >
               Clear
             </button>
           </div>
         )}
-      </div>
+      </Card>
 
-      {/* Applications Table */}
-      <div className="bg-white rounded-2xl border border-[#B1D3B9] shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-[#E6F2DD]/60 border-b border-[#B1D3B9] text-[11px] font-bold uppercase text-[#1e3831]">
-                <th className="p-3.5 w-10">
-                  <input
-                    type="checkbox"
-                    checked={
-                      applications.length > 0 &&
-                      applications.every((a) => selectedIds.includes(a._id))
-                    }
-                    onChange={toggleSelectAllOnPage}
-                    className="accent-[#659287] w-4 h-4 rounded"
-                    aria-label="Select all applications on page"
-                  />
-                </th>
-                <th className="p-3.5">Student Name</th>
-                <th className="p-3.5">Reg. Number</th>
-                <th className="p-3.5">CGPA</th>
-                <th className="p-3.5">Status</th>
-                <th className="p-3.5">Last Updated</th>
-                <th className="p-3.5 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#B1D3B9]/40 text-xs">
-              {isLoading ? (
+      {/* Applications Data Table */}
+      {isLoading ? (
+        <TableSkeleton rows={6} cols={6} />
+      ) : isError ? (
+        <EmptyState
+          icon={<ShieldAlert className="w-6 h-6 text-danger" />}
+          title="Unable to Load Applications"
+          description={getErrorMessage(error)}
+        />
+      ) : applications.length === 0 ? (
+        <EmptyState
+          icon={<Users className="w-6 h-6" />}
+          title="No Matching Applications"
+          description="Try adjusting your status chip or search query to inspect other cycle records."
+          action={
+            (statusFilter !== 'ALL' || searchQuery) && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setStatusFilter('ALL');
+                  setSearchQuery('');
+                  setPage(1);
+                }}
+              >
+                Reset Filters
+              </Button>
+            )
+          }
+        />
+      ) : (
+        <Card strong className="overflow-hidden">
+          <div className="overflow-x-auto max-h-[560px]">
+            <table className="w-full text-left border-collapse">
+              <thead className="sticky top-0 z-10 bg-surface-elevated border-b border-border/20 text-[11px] font-bold uppercase tracking-wider text-muted">
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-[#3f5c53]">
-                    Loading cycle applications...
-                  </td>
+                  <th className="p-3.5 w-10">
+                    <input
+                      type="checkbox"
+                      checked={
+                        applications.length > 0 &&
+                        applications.every((a) => selectedIds.includes(a._id))
+                      }
+                      onChange={toggleSelectAllOnPage}
+                      className="accent-cyan w-4 h-4 rounded"
+                      aria-label="Select all applications on page"
+                    />
+                  </th>
+                  <th className="p-3.5">Student Name</th>
+                  <th className="p-3.5">Reg. Number</th>
+                  <th className="p-3.5">CGPA</th>
+                  <th className="p-3.5">Status</th>
+                  <th className="p-3.5">Last Updated</th>
+                  <th className="p-3.5 text-right">Actions</th>
                 </tr>
-              ) : applications.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="p-8 text-center text-[#3f5c53]">
-                    No applications match the selected filter criteria.
-                  </td>
-                </tr>
-              ) : (
-                applications.map((app) => {
+              </thead>
+              <tbody className="divide-y divide-border/10 text-xs">
+                {applications.map((app, rowIdx) => {
                   const stMeta = getStatusMeta(app.status);
                   const student = app.studentId || {};
-                  const allowedNext = getAllowedStaffTransitions(
-                    app.status as ApplicationStatus,
-                    isSysAdmin
-                  );
+                  const allowedNext = getAllowedStaffTransitions(app.status, isSysAdmin);
                   return (
-                    <tr key={app._id} className="hover:bg-[#f7faf5] transition">
+                    <tr
+                      key={app._id}
+                      className={`transition hover:bg-primary/10 ${
+                        rowIdx % 2 === 1 ? 'bg-surface/35' : ''
+                      }`}
+                    >
                       <td className="p-3.5">
                         <input
                           type="checkbox"
                           checked={selectedIds.includes(app._id)}
                           onChange={() => toggleRow(app._id)}
-                          className="accent-[#659287] w-4 h-4 rounded"
+                          className="accent-cyan w-4 h-4 rounded"
+                          aria-label={`Select ${student.fullName || 'application'}`}
                         />
                       </td>
                       <td className="p-3.5">
-                        <p className="font-bold text-[#1e3831]">{student.fullName || 'Unknown'}</p>
-                        <p className="text-[11px] text-[#3f5c53]">{student.email || '—'}</p>
+                        <p className="font-bold text-text">{student.fullName || 'Unknown'}</p>
+                        <p className="text-[11px] text-muted">{student.email || '—'}</p>
                       </td>
-                      <td className="p-3.5 font-mono font-semibold text-[#1e3831]">
+                      <td className="p-3.5 font-mono font-semibold text-text">
                         {student.registrationNumber || '—'}
                       </td>
-                      <td className="p-3.5 font-semibold text-[#1e3831]">
+                      <td className="p-3.5 font-semibold text-text">
                         {Number(app.cgpa || 0).toFixed(2)}
                       </td>
                       <td className="p-3.5">
                         <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${stMeta.badgeClass}`}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-pill text-[11px] font-bold border whitespace-nowrap ${stMeta.badgeClass}`}
                         >
                           <span className={`w-1.5 h-1.5 rounded-full ${stMeta.dotClass}`} />
                           {stMeta.label}
                         </span>
                       </td>
-                      <td className="p-3.5 text-[#3f5c53]">
+                      <td className="p-3.5 text-muted whitespace-nowrap">
                         {new Date(app.updatedAt || app.submittedAt).toLocaleString()}
                       </td>
                       <td className="p-3.5 text-right">
                         <div className="inline-flex items-center gap-1.5">
-                          <button
+                          <Button
                             type="button"
+                            variant="secondary"
+                            size="sm"
                             onClick={() => setHistoryDrawerApp(app)}
-                            className="px-2.5 py-1.5 rounded-lg border border-[#B1D3B9] bg-white hover:bg-[#E6F2DD]/50 text-[#1e3831] text-[11px] font-bold inline-flex items-center gap-1 transition"
                           >
-                            <History className="w-3 h-3 text-[#659287]" /> History
-                          </button>
-                          <button
+                            <History className="w-3 h-3 text-cyan" /> History
+                          </Button>
+                          <Button
                             type="button"
+                            variant="primary"
+                            size="sm"
                             disabled={allowedNext.length === 0}
                             onClick={() => openUpdateModal(app)}
-                            className="px-2.5 py-1.5 rounded-lg bg-[#659287] hover:bg-[#527a70] disabled:opacity-40 text-white text-[11px] font-bold inline-flex items-center gap-1 transition"
                           >
                             <Edit3 className="w-3 h-3" /> Update status
-                          </button>
+                          </Button>
                         </div>
                       </td>
                     </tr>
                   );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                })}
+              </tbody>
+            </table>
+          </div>
 
-        {/* Pagination */}
-        {meta && meta.totalPages > 1 && (
-          <div className="px-4 py-3 border-t border-[#B1D3B9]/60 bg-[#f7faf5] flex items-center justify-between text-xs text-[#3f5c53]">
-            <span>
-              Page <strong>{meta.page}</strong> of <strong>{meta.totalPages}</strong> ({meta.total}{' '}
-              applications)
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-2.5 py-1 rounded-lg border border-[#B1D3B9] bg-white disabled:opacity-40 font-bold flex items-center gap-1"
+          {meta && meta.totalPages > 1 && (
+            <div className="px-4 py-3 border-t border-border/15 bg-surface/55 flex items-center justify-between text-xs text-muted">
+              <span>
+                Page <strong className="text-text">{meta.page}</strong> of{' '}
+                <strong className="text-text">{meta.totalPages}</strong> ({meta.total} applications)
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" /> Prev
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={page >= meta.totalPages}
+                  onClick={() => setPage((p) => Math.min(meta.totalPages, p + 1))}
+                >
+                  Next <ChevronRight className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
+
+      {/* Update Status Modal */}
+      <Modal
+        isOpen={Boolean(editModalApp)}
+        onClose={() => setEditModalApp(null)}
+        title="Update Application Status"
+        subtitle={
+          editModalApp
+            ? `${editModalApp.studentId?.fullName || 'Student'} (${editModalApp.studentId?.registrationNumber || '—'})`
+            : undefined
+        }
+      >
+        {editModalApp && (
+          <div className="space-y-4">
+            <div className="p-3 rounded-xl bg-surface/65 border border-border/15 text-xs flex items-center justify-between">
+              <span className="text-muted">Current Status</span>
+              <Badge variant="primary">{editModalApp.status}</Badge>
+            </div>
+
+            <div>
+              <Select
+                label="Target Status"
+                value={targetStatus}
+                onChange={(e) => setTargetStatus(e.target.value as ApplicationStatus)}
               >
-                <ChevronLeft className="w-3.5 h-3.5" /> Prev
-              </button>
-              <button
+                {getAllowedStaffTransitions(editModalApp.status, isSysAdmin).map((st) => (
+                  <option key={st} value={st}>
+                    {getStatusMeta(st).label} ({st})
+                  </option>
+                ))}
+              </Select>
+              <p className="text-[10px] text-muted mt-1">
+                Note: ALLOCATED and WAITLISTED can only be assigned via draft publication or waitlist promotion.
+              </p>
+            </div>
+
+            <Textarea
+              label="Student-Visible Reason (min 10 characters)"
+              rows={3}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Provide a clear reason recorded in audit logs and status history..."
+            />
+
+            <Input
+              label="Internal Staff Notes (optional, hidden from students)"
+              type="text"
+              value={internalNotes}
+              onChange={(e) => setInternalNotes(e.target.value)}
+              placeholder="e.g. Verified fee receipt #4412 at accounts counter"
+            />
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="ghost" onClick={() => setEditModalApp(null)}>
+                Cancel
+              </Button>
+              <Button
                 type="button"
-                disabled={page >= meta.totalPages}
-                onClick={() => setPage((p) => Math.min(meta.totalPages, p + 1))}
-                className="px-2.5 py-1 rounded-lg border border-[#B1D3B9] bg-white disabled:opacity-40 font-bold flex items-center gap-1"
+                variant="primary"
+                disabled={!targetStatus || reason.trim().length < 10}
+                loading={updateStatusMutation.isPending}
+                onClick={() => updateStatusMutation.mutate()}
               >
-                Next <ChevronRight className="w-3.5 h-3.5" />
-              </button>
+                Confirm Status Change
+              </Button>
             </div>
           </div>
         )}
-      </div>
+      </Modal>
 
-      {/* Update Status Modal */}
-      <AnimatePresence>
-        {editModalApp && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-[#1e3831]/40 backdrop-blur-xs flex items-center justify-center p-4"
+      {/* Bulk Status Modal */}
+      <Modal
+        isOpen={Boolean(bulkActionStatus)}
+        onClose={() => setBulkActionStatus(null)}
+        title={`Bulk Action: ${
+          bulkActionStatus === 'UNDER_REVIEW' ? 'Move to Under Review' : 'Reject'
+        }`}
+        subtitle={`Updating ${selectedIds.length} selected application(s)`}
+      >
+        <p className="text-xs text-muted">
+          Enter a shared reason (minimum 10 characters) appended to each selected application&apos;s status history.
+        </p>
+
+        <Textarea
+          label="Shared Reason"
+          rows={3}
+          value={bulkReason}
+          onChange={(e) => setBulkReason(e.target.value)}
+          placeholder="e.g. Applications flagged for verification of permanent residential distance documents..."
+        />
+
+        <div className="flex justify-end gap-2 pt-2">
+          <Button type="button" variant="ghost" onClick={() => setBulkActionStatus(null)}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant={bulkActionStatus === 'REJECTED' ? 'danger' : 'primary'}
+            disabled={bulkReason.trim().length < 10}
+            loading={bulkStatusMutation.isPending}
+            onClick={() => bulkStatusMutation.mutate()}
           >
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white rounded-2xl max-w-md w-full p-6 border border-[#B1D3B9] shadow-xl space-y-4"
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-[#1e3831] flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 text-[#659287]" />
-                  Update Application Status
-                </h3>
-                <button type="button" onClick={() => setEditModalApp(null)}>
-                  <X className="w-4 h-4 text-[#3f5c53]" />
-                </button>
-              </div>
-
-              <div className="p-3 rounded-xl bg-[#f7faf5] border border-[#B1D3B9]/70 text-xs">
-                <p className="font-bold text-[#1e3831]">
-                  {editModalApp.studentId?.fullName} ({editModalApp.studentId?.registrationNumber})
-                </p>
-                <p className="text-[#3f5c53] mt-0.5">
-                  Current Status: <strong>{editModalApp.status}</strong>
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold uppercase text-[#1e3831] mb-1">
-                  Target Status
-                </label>
-                <select
-                  value={targetStatus}
-                  onChange={(e) => setTargetStatus(e.target.value as ApplicationStatus)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#B1D3B9] bg-white text-xs font-semibold text-[#1e3831]"
-                >
-                  {getAllowedStaffTransitions(editModalApp.status, isSysAdmin).map((st) => (
-                    <option key={st} value={st}>
-                      {getStatusMeta(st).label} ({st})
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[10px] text-[#659287] mt-1">
-                  Note: ALLOCATED and WAITLISTED can only be assigned through draft publication or waitlist promotion.
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold uppercase text-[#1e3831] mb-1">
-                  Student-Visible Reason (min 10 characters)
-                </label>
-                <textarea
-                  rows={3}
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="Provide a clear reason recorded in audit logs and status history..."
-                  className="w-full p-2.5 text-xs rounded-xl border border-[#B1D3B9] focus:outline-none focus:ring-1 focus:ring-[#659287]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold uppercase text-[#1e3831] mb-1">
-                  Internal Staff Notes (optional, hidden from students)
-                </label>
-                <input
-                  type="text"
-                  value={internalNotes}
-                  onChange={(e) => setInternalNotes(e.target.value)}
-                  placeholder="e.g. Verified fee receipt #4412 at accounts counter"
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-[#B1D3B9] focus:outline-none focus:ring-1 focus:ring-[#659287]"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEditModalApp(null)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-[#3f5c53] hover:bg-[#E6F2DD]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={!targetStatus || reason.trim().length < 10 || updateStatusMutation.isPending}
-                  onClick={() => updateStatusMutation.mutate()}
-                  className="px-4 py-2 rounded-xl bg-[#659287] hover:bg-[#527a70] disabled:opacity-40 text-white text-xs font-bold"
-                >
-                  {updateStatusMutation.isPending ? 'Updating...' : 'Confirm Status Change'}
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Bulk Action Confirmation Modal */}
-      <AnimatePresence>
-        {bulkActionStatus && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-[#1e3831]/40 backdrop-blur-xs flex items-center justify-center p-4"
-          >
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white rounded-2xl max-w-md w-full p-6 border border-[#B1D3B9] shadow-xl space-y-4"
-            >
-              <h3 className="text-base font-bold text-[#1e3831]">
-                Bulk Action: {bulkActionStatus === 'UNDER_REVIEW' ? 'Move to Under Review' : 'Reject'} ({selectedIds.length} applications)
-              </h3>
-              <p className="text-xs text-[#3f5c53]">
-                Enter a shared reason (minimum 10 characters) that will be appended to each selected application&apos;s status history.
-              </p>
-
-              <textarea
-                rows={3}
-                value={bulkReason}
-                onChange={(e) => setBulkReason(e.target.value)}
-                placeholder="e.g. Applications flagged for verification of permanent residential distance documents..."
-                className="w-full p-2.5 text-xs rounded-xl border border-[#B1D3B9] focus:outline-none focus:ring-1 focus:ring-[#659287]"
-              />
-
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setBulkActionStatus(null)}
-                  className="px-4 py-2 rounded-xl text-xs font-bold text-[#3f5c53] hover:bg-[#E6F2DD]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={bulkReason.trim().length < 10 || bulkStatusMutation.isPending}
-                  onClick={() => bulkStatusMutation.mutate()}
-                  className="px-4 py-2 rounded-xl bg-[#1e3831] hover:bg-[#2c5247] disabled:opacity-40 text-white text-xs font-bold"
-                >
-                  {bulkStatusMutation.isPending ? 'Processing...' : 'Confirm Bulk Update'}
-                </button>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            Confirm Bulk Update
+          </Button>
+        </div>
+      </Modal>
 
       {/* Full Status History Slide-Over Drawer */}
       <AnimatePresence>
         {historyDrawerApp && (
           <motion.div
-            initial={{ opacity: 0 }}
+            initial={shouldReduceMotion ? undefined : { opacity: 0 }}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 bg-[#1e3831]/40 backdrop-blur-xs flex justify-end"
+            exit={shouldReduceMotion ? undefined : { opacity: 0 }}
+            className="fixed inset-0 z-50 bg-black/65 flex justify-end"
             onClick={() => setHistoryDrawerApp(null)}
           >
-            <motion.div
-              initial={{ x: '100%' }}
+            <motion.aside
+              role="dialog"
+              aria-modal="true"
+              aria-label="Application Status History Drawer"
+              initial={shouldReduceMotion ? undefined : { x: '100%' }}
               animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-              className="w-full max-w-md bg-white h-full shadow-2xl border-l border-[#B1D3B9] p-6 overflow-y-auto space-y-5"
+              exit={shouldReduceMotion ? undefined : { x: '100%' }}
+              transition={{ type: 'spring', stiffness: 340, damping: 32 }}
+              className="w-full max-w-md glass-strong h-full shadow-2xl border-l border-border/20 p-6 overflow-y-auto space-y-5"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-start justify-between border-b border-[#B1D3B9]/50 pb-4">
+              <div className="flex items-start justify-between border-b border-border/15 pb-4">
                 <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#659287]">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-cyan">
                     Full Audit History
                   </span>
-                  <h3 className="text-lg font-extrabold text-[#1e3831]">
+                  <h3 className="text-lg font-extrabold text-text mt-0.5">
                     {historyDrawerApp.studentId?.fullName}
                   </h3>
-                  <p className="text-xs text-[#3f5c53] font-mono">
+                  <p className="text-xs text-muted font-mono">
                     {historyDrawerApp.studentId?.registrationNumber}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setHistoryDrawerApp(null)}
-                  className="p-1.5 rounded-lg hover:bg-[#E6F2DD] text-[#3f5c53]"
+                  aria-label="Close history drawer"
+                  className="p-1.5 rounded-lg text-muted hover:text-text hover:bg-surface-elevated/60 transition"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               <div className="space-y-4">
-                {[...(historyDrawerApp.statusHistory || [])].reverse().map((entry: any, i: number) => {
+                {[...(historyDrawerApp.statusHistory || [])].reverse().map((entry, i) => {
                   const metaEntry = getStatusMeta(entry.to);
                   return (
-                    <div key={i} className="p-3.5 rounded-2xl border border-[#B1D3B9]/70 bg-[#f7faf5]/60 space-y-1.5 text-xs">
+                    <div
+                      key={i}
+                      className="p-3.5 rounded-2xl border border-border/15 bg-surface/55 space-y-2 text-xs"
+                    >
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          {entry.from && <span className="text-[11px] text-[#3f5c53]">{entry.from} →</span>}
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${metaEntry.badgeClass}`}>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {entry.from && (
+                            <span className="text-[11px] text-muted">{entry.from} →</span>
+                          )}
+                          <span
+                            className={`px-2 py-0.5 rounded-pill text-[10px] font-bold border ${metaEntry.badgeClass}`}
+                          >
                             {entry.to}
                           </span>
                         </div>
-                        <span className="text-[10px] font-bold text-[#659287]">{entry.source}</span>
+                        <Badge variant="neutral">{entry.source}</Badge>
                       </div>
-                      <p className="text-[#1e3831]">{entry.reason}</p>
+                      <p className="text-text leading-relaxed">{entry.reason}</p>
                       {entry.internalNotes && (
-                        <p className="text-[11px] bg-amber-50 border border-amber-200 text-amber-900 p-2 rounded-lg">
-                          <strong>Internal Note:</strong> {entry.internalNotes}
+                        <p className="text-[11px] bg-warning/15 border border-warning/35 text-text p-2.5 rounded-xl">
+                          <strong className="text-warning">Internal Note:</strong>{' '}
+                          {entry.internalNotes}
                         </p>
                       )}
-                      <div className="flex items-center justify-between text-[10px] text-[#3f5c53] pt-1">
+                      <div className="flex items-center justify-between text-[10px] text-muted pt-1 border-t border-border/10">
                         <span>Actor: {entry.changedBy}</span>
                         <span>{new Date(entry.timestamp).toLocaleString()}</span>
                       </div>
                     </div>
                   );
                 })}
-                {(!historyDrawerApp.statusHistory || historyDrawerApp.statusHistory.length === 0) && (
-                  <p className="text-xs text-[#3f5c53]">No status history recorded.</p>
+                {(!historyDrawerApp.statusHistory ||
+                  historyDrawerApp.statusHistory.length === 0) && (
+                  <p className="text-xs text-muted">No status history recorded.</p>
                 )}
               </div>
-            </motion.div>
+            </motion.aside>
           </motion.div>
         )}
       </AnimatePresence>

@@ -1,591 +1,669 @@
 'use client';
 
-import React, { useState } from 'react';
-import Link from 'next/link';
-import { motion, AnimatePresence } from 'framer-motion';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import React, { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
-  Building2,
-  Plus,
   BedDouble,
-  CheckCircle2,
-  AlertCircle,
-  Calendar,
+  Building2,
+  CalendarClock,
   Layers,
-  DoorOpen,
+  Plus,
+  Wrench,
 } from 'lucide-react';
 import { api, getErrorMessage } from '@/lib/api';
 import { useAuthStore } from '@/store/authStore';
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  Input,
+  Select,
+  Skeleton,
+  StatCard,
+  StatCardSkeleton,
+  Tabs,
+  Toast,
+} from '@/components/ui';
 
-export default function InventoryAndCyclesPage() {
+interface HostelItem {
+  _id: string;
+  name: string;
+  code: string;
+  gender: 'MALE' | 'FEMALE' | 'COED' | string;
+  totalCapacity: number;
+  isActive: boolean;
+}
+
+interface BlockItem {
+  _id: string;
+  name: string;
+  code: string;
+}
+
+interface InventoryStats {
+  totalHostels: number;
+  totalRooms: number;
+  totalBeds: number;
+  vacantBeds: number;
+  occupiedBeds: number;
+  maintenanceBeds: number;
+}
+
+interface CycleItem {
+  _id: string;
+  title: string;
+  academicYear: string;
+  semester: string;
+  status: string;
+  randomSeed?: number;
+}
+
+type BadgeVariant = 'primary' | 'accent' | 'success' | 'warning' | 'danger' | 'neutral';
+
+const GENDER_BADGE: Record<string, BadgeVariant> = {
+  MALE: 'primary',
+  FEMALE: 'accent',
+  COED: 'success',
+};
+
+const CYCLE_BADGE: Record<string, BadgeVariant> = {
+  DRAFT: 'neutral',
+  OPEN: 'success',
+  FROZEN: 'warning',
+  ALLOCATED: 'primary',
+  PUBLISHED: 'accent',
+  CLOSED: 'neutral',
+};
+
+export default function InventoryPage() {
   const queryClient = useQueryClient();
-  const { user } = useAuthStore();
-  const isAdminOrWarden = user && ['HOSTEL_ADMIN', 'SYSADMIN', 'CHIEF_WARDEN', 'WARDEN'].includes(user.role);
+  const user = useAuthStore((s) => s.user);
+  const shouldReduceMotion = useReducedMotion();
+  const isStaff = ['WARDEN', 'CHIEF_WARDEN', 'HOSTEL_ADMIN', 'SYSADMIN'].includes(user?.role || '');
 
   const [activeTab, setActiveTab] = useState<'inventory' | 'cycles'>('inventory');
-  const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [banner, setBanner] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
 
-  // Forms
-  const [hostelForm, setHostelForm] = useState({
-    name: '',
-    code: '',
-    gender: 'MALE' as 'MALE' | 'FEMALE' | 'COED',
-  });
+  const [hostelForm, setHostelForm] = useState({ name: '', code: '', gender: 'MALE' });
   const [blockForm, setBlockForm] = useState({ hostelId: '', name: '', code: '', floorsCount: 3 });
   const [roomForm, setRoomForm] = useState({
     hostelId: '',
     blockId: '',
     roomNumber: '',
     floor: 1,
-    roomType: 'DOUBLE' as 'SINGLE' | 'DOUBLE' | 'TRIPLE' | 'DORMITORY',
+    roomType: 'DOUBLE',
     capacity: 2,
     isAccessible: false,
   });
 
   const [cycleForm, setCycleForm] = useState({
     academicYear: '2026-2027',
-    semester: 1,
-    title: 'Fall 2026 Hostel Allocation',
-    windowStart: new Date(Date.now() - 3600_000).toISOString().slice(0, 16),
-    windowEnd: new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 16),
+    semester: 'FALL',
+    title: '',
+    windowStart: new Date().toISOString().slice(0, 16),
+    windowEnd: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 16),
     randomSeed: 42,
   });
 
-  // Queries
-  const { data: hostels } = useQuery({
+  const {
+    data: hostels,
+    isLoading: hostelsLoading,
+    isError: hostelsError,
+    error: hostelsErrorObj,
+  } = useQuery({
     queryKey: ['inventory-hostels'],
-    queryFn: async () => (await api.get('/inventory/hostels')).data.data as any[],
+    queryFn: async () => (await api.get('/inventory/hostels')).data.data as HostelItem[],
   });
 
   const { data: blocks } = useQuery({
     queryKey: ['inventory-blocks', roomForm.hostelId],
-    queryFn: async () => (await api.get(`/inventory/hostels/${roomForm.hostelId}/blocks`)).data.data as any[],
+    queryFn: async () => (await api.get(`/inventory/hostels/${roomForm.hostelId}/blocks`)).data.data as BlockItem[],
     enabled: !!roomForm.hostelId,
   });
 
-  const { data: stats } = useQuery({
+  const { data: stats, isLoading: statsLoading } = useQuery({
     queryKey: ['inventory-stats'],
-    queryFn: async () => (await api.get('/inventory/stats')).data.data,
+    queryFn: async () => (await api.get('/inventory/stats')).data.data as InventoryStats,
   });
 
-  const { data: cycles } = useQuery({
+  const {
+    data: cycles,
+    isLoading: cyclesLoading,
+    isError: cyclesError,
+    error: cyclesErrorObj,
+  } = useQuery({
     queryKey: ['cycles-all'],
-    queryFn: async () => (await api.get('/cycles')).data.data as any[],
+    queryFn: async () => (await api.get('/cycles')).data.data as CycleItem[],
   });
 
-  // Mutations
+  const maxHostelCapacity = useMemo(() => {
+    if (!hostels || hostels.length === 0) return 1;
+    return Math.max(...hostels.map((h) => h.totalCapacity || 0), 1);
+  }, [hostels]);
+
   const createHostel = useMutation({
-    mutationFn: async () => (await api.post('/inventory/hostels', hostelForm)).data.data,
-    onSuccess: (h) => {
-      setBanner({ type: 'success', text: `Hostel residence '${h.name}' added to campus directory.` });
+    mutationFn: () => api.post('/inventory/hostels', hostelForm),
+    onSuccess: () => {
+      setBanner({ type: 'success', msg: 'Hostel created successfully' });
       setHostelForm({ name: '', code: '', gender: 'MALE' });
       queryClient.invalidateQueries({ queryKey: ['inventory-hostels'] });
       queryClient.invalidateQueries({ queryKey: ['inventory-stats'] });
     },
-    onError: (err) => setBanner({ type: 'error', text: getErrorMessage(err) }),
+    onError: (err) => setBanner({ type: 'error', msg: getErrorMessage(err) }),
   });
 
   const createBlock = useMutation({
-    mutationFn: async () => (await api.post('/inventory/blocks', blockForm)).data.data,
-    onSuccess: (b) => {
-      setBanner({ type: 'success', text: `Residential wing '${b.name}' added successfully.` });
-      setBlockForm({ ...blockForm, name: '', code: '' });
+    mutationFn: () => api.post('/inventory/blocks', blockForm),
+    onSuccess: () => {
+      setBanner({ type: 'success', msg: 'Block added successfully' });
+      setBlockForm((b) => ({ ...b, name: '', code: '' }));
       queryClient.invalidateQueries({ queryKey: ['inventory-blocks'] });
     },
-    onError: (err) => setBanner({ type: 'error', text: getErrorMessage(err) }),
+    onError: (err) => setBanner({ type: 'error', msg: getErrorMessage(err) }),
   });
 
   const createRoom = useMutation({
-    mutationFn: async () => (await api.post('/inventory/rooms', roomForm)).data.data,
-    onSuccess: (res) => {
-      setBanner({
-        type: 'success',
-        text: `Room ${res.room.roomNumber} configured with ${res.beds.length} beds.`,
-      });
-      setRoomForm({ ...roomForm, roomNumber: '' });
-      queryClient.invalidateQueries({ queryKey: ['inventory-hostels'] });
+    mutationFn: () => api.post('/inventory/rooms', roomForm),
+    onSuccess: () => {
+      setBanner({ type: 'success', msg: 'Room and beds provisioned' });
+      setRoomForm((r) => ({ ...r, roomNumber: '' }));
       queryClient.invalidateQueries({ queryKey: ['inventory-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory-hostels'] });
     },
-    onError: (err) => setBanner({ type: 'error', text: getErrorMessage(err) }),
+    onError: (err) => setBanner({ type: 'error', msg: getErrorMessage(err) }),
   });
 
   const createCycle = useMutation({
-    mutationFn: async () =>
-      (
-        await api.post('/cycles', {
-          ...cycleForm,
-          windowStart: new Date(cycleForm.windowStart).toISOString(),
-          windowEnd: new Date(cycleForm.windowEnd).toISOString(),
-        })
-      ).data.data,
-    onSuccess: (c) => {
-      setBanner({ type: 'success', text: `New allotment window '${c.title}' scheduled.` });
+    mutationFn: () => api.post('/cycles', cycleForm),
+    onSuccess: () => {
+      setBanner({ type: 'success', msg: 'Allocation cycle created' });
+      setCycleForm((c) => ({ ...c, title: '' }));
       queryClient.invalidateQueries({ queryKey: ['cycles-all'] });
     },
-    onError: (err) => setBanner({ type: 'error', text: getErrorMessage(err) }),
+    onError: (err) => setBanner({ type: 'error', msg: getErrorMessage(err) }),
   });
 
   const updateCycleStatus = useMutation({
-    mutationFn: async ({ id, status }: { id: string; status: string }) =>
-      (await api.patch(`/cycles/${id}/status`, { status })).data.data,
-    onSuccess: (c) => {
-      setBanner({ type: 'success', text: `Allotment round '${c.title}' is now ${c.status}.` });
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      api.patch(`/cycles/${id}/status`, { status }),
+    onSuccess: () => {
+      setBanner({ type: 'success', msg: 'Cycle status updated' });
       queryClient.invalidateQueries({ queryKey: ['cycles-all'] });
     },
-    onError: (err) => setBanner({ type: 'error', text: getErrorMessage(err) }),
+    onError: (err) => setBanner({ type: 'error', msg: getErrorMessage(err) }),
   });
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-[#B1D3B9]/60">
-        <div>
-          <span className="px-3 py-1 bg-[#E6F2DD] text-[#1e3831] text-xs font-bold rounded-full border border-[#B1D3B9] uppercase">
-            {isAdminOrWarden ? 'Housing Administration' : 'Campus Living Directory'}
-          </span>
-          <h1 className="text-3xl font-extrabold text-[#1e3831] mt-2">Hostel Directory & Allotment Windows</h1>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-border/15 pb-6">
+        <div className="space-y-2">
+          <Badge variant="primary" dot>
+            {isStaff ? 'Infrastructure Management' : 'Campus Residences'}
+          </Badge>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-text">
+            Hostel Directory & Allocation Cycles
+          </h1>
+          <p className="text-sm text-muted max-w-2xl">
+            Browse residential capacities across campus halls, inspect active semester windows, and provision hostel blocks or beds.
+          </p>
         </div>
 
-        <div className="flex gap-1 bg-[#E6F2DD] p-1 rounded-xl border border-[#B1D3B9]/60">
-          {(['inventory', 'cycles'] as const).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveTab(tab)}
-              className={`relative px-4 py-2 text-xs font-bold uppercase rounded-lg transition ${
-                activeTab === tab ? 'text-[#1e3831]' : 'text-[#659287]'
-              }`}
-            >
-              {activeTab === tab && (
-                <motion.span
-                  layoutId="inv-tab"
-                  className="absolute inset-0 bg-white rounded-lg shadow-xs border border-[#88BDA4]/40"
-                />
-              )}
-              <span className="relative z-10">{tab === 'inventory' ? 'Hostels & Rooms' : 'Allotment Windows'}</span>
-            </button>
-          ))}
+        <Tabs
+          layoutId="inventory-main-tabs"
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            {
+              value: 'inventory',
+              label: 'Hostels & Rooms',
+              icon: <Building2 className="w-3.5 h-3.5" />,
+            },
+            {
+              value: 'cycles',
+              label: 'Allocation Cycles',
+              icon: <CalendarClock className="w-3.5 h-3.5" />,
+            },
+          ]}
+        />
+      </div>
+
+      {banner && (
+        <Toast
+          type={banner.type}
+          message={banner.msg}
+          onDismiss={() => setBanner(null)}
+        />
+      )}
+
+      {/* Capacity Stat Cards */}
+      {statsLoading ? (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <StatCardSkeleton />
+          <StatCardSkeleton />
+          <StatCardSkeleton />
+          <StatCardSkeleton />
         </div>
-      </div>
-
-      {/* Stats Overview */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
-        {[
-          { label: 'Campus Hostels', val: stats?.totalHostels ?? 0 },
-          { label: 'Residential Rooms', val: stats?.totalRooms ?? 0 },
-          { label: 'Bed Capacity', val: stats?.totalBeds ?? 0 },
-          { label: 'Vacant Spaces', val: stats?.vacantBeds ?? 0 },
-        ].map((s) => (
-          <div key={s.label} className="bg-white p-4 rounded-xl border border-[#B1D3B9] shadow-xs">
-            <p className="text-[11px] font-bold uppercase text-[#659287]">{s.label}</p>
-            <p className="text-2xl font-extrabold text-[#1e3831] mt-1">{s.val}</p>
-          </div>
-        ))}
-      </div>
-
-      <AnimatePresence>
-        {banner && (
-          <motion.div
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            className={`mb-6 p-4 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
-              banner.type === 'success'
-                ? 'bg-[#E6F2DD] border-[#88BDA4] text-[#1e3831]'
-                : 'bg-rose-50 border-rose-200 text-rose-800'
-            }`}
-          >
-            {banner.type === 'success' ? <CheckCircle2 className="w-4 h-4 text-[#659287]" /> : <AlertCircle className="w-4 h-4 text-rose-600" />}
-            {banner.text}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      ) : (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <StatCard
+            label="Hostels"
+            value={stats?.totalHostels ?? 0}
+            icon={<Building2 className="w-4 h-4" />}
+            delay={0}
+          />
+          <StatCard
+            label="Rooms"
+            value={stats?.totalRooms ?? 0}
+            icon={<Layers className="w-4 h-4" />}
+            delay={0.05}
+          />
+          <StatCard
+            label="Total Beds"
+            value={stats?.totalBeds ?? 0}
+            sub={`${stats?.occupiedBeds ?? 0} currently occupied`}
+            icon={<BedDouble className="w-4 h-4" />}
+            delay={0.1}
+          />
+          <StatCard
+            label="Under Maintenance"
+            value={stats?.maintenanceBeds ?? 0}
+            sub="Temporarily offline"
+            icon={<Wrench className="w-4 h-4" />}
+            delay={0.15}
+          />
+        </div>
+      )}
 
       {activeTab === 'inventory' ? (
-        <div className={`grid grid-cols-1 ${isAdminOrWarden ? 'lg:grid-cols-3' : 'lg:grid-cols-1'} gap-6`}>
-          {/* Forms Column (Admins & Wardens Only) */}
-          {isAdminOrWarden && (
-            <div className="space-y-6">
-              {/* Add Hostel */}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  createHostel.mutate();
-                }}
-                className="bg-white p-5 rounded-2xl border border-[#B1D3B9] shadow-xs space-y-3"
-              >
-                <h2 className="text-sm font-bold text-[#1e3831] flex items-center gap-2">
-                  <Plus className="w-4 h-4 text-[#659287]" /> 1. Register Hostel Residence
+        <div className="space-y-6">
+          {isStaff && (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              {/* Create Hostel */}
+              <Card className="p-6 space-y-4">
+                <h2 className="text-sm font-bold text-text flex items-center gap-2">
+                  <span className="w-7 h-7 rounded-lg bg-surface-elevated/80 border border-border/20 text-text flex items-center justify-center">
+                    <Plus className="w-3.5 h-3.5" />
+                  </span>
+                  Create Hostel
                 </h2>
-                <input
-                  type="text"
-                  required
-                  placeholder="Hostel Name (e.g. Tagore Hall)"
+                <Input
+                  placeholder="Hostel Name (e.g. Ramanujan Hall)"
                   value={hostelForm.name}
                   onChange={(e) => setHostelForm({ ...hostelForm, name: e.target.value })}
-                  className="w-full px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm focus:border-[#659287] focus:ring-1 focus:ring-[#659287] focus:outline-none"
                 />
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    required
-                    placeholder="Code (e.g. TH-1)"
-                    value={hostelForm.code}
-                    onChange={(e) => setHostelForm({ ...hostelForm, code: e.target.value })}
-                    className="w-full px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm focus:border-[#659287] focus:ring-1 focus:ring-[#659287] focus:outline-none"
-                  />
-                  <select
-                    value={hostelForm.gender}
-                    onChange={(e) => setHostelForm({ ...hostelForm, gender: e.target.value as any })}
-                    className="w-full px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm bg-white text-[#1e3831]"
-                  >
-                    <option value="MALE">Male</option>
-                    <option value="FEMALE">Female</option>
-                    <option value="COED">Co-Ed</option>
-                  </select>
-                </div>
-                <button
-                  type="submit"
-                  disabled={createHostel.isPending}
-                  className="w-full py-2.5 bg-[#659287] hover:bg-[#527a70] text-white text-xs font-bold rounded-xl transition"
+                <Input
+                  placeholder="Code (e.g. RH-1)"
+                  value={hostelForm.code}
+                  onChange={(e) => setHostelForm({ ...hostelForm, code: e.target.value })}
+                />
+                <Select
+                  aria-label="Hostel Gender"
+                  value={hostelForm.gender}
+                  onChange={(e) => setHostelForm({ ...hostelForm, gender: e.target.value })}
+                >
+                  <option value="MALE" className="bg-surface text-text">Male Residence</option>
+                  <option value="FEMALE" className="bg-surface text-text">Female Residence</option>
+                  <option value="COED" className="bg-surface text-text">Co-ed Residence</option>
+                </Select>
+                <Button
+                  type="button"
+                  onClick={() => createHostel.mutate()}
+                  loading={createHostel.isPending}
+                  disabled={!hostelForm.name || !hostelForm.code}
+                  className="w-full"
                 >
                   Add Hostel
-                </button>
-              </form>
+                </Button>
+              </Card>
 
-              {/* Add Block */}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  createBlock.mutate();
-                }}
-                className="bg-white p-5 rounded-2xl border border-[#B1D3B9] shadow-xs space-y-3"
-              >
-                <h2 className="text-sm font-bold text-[#1e3831] flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-[#659287]" /> 2. Add Building Wing / Block
+              {/* Create Block */}
+              <Card className="p-6 space-y-4">
+                <h2 className="text-sm font-bold text-text flex items-center gap-2">
+                  <span className="w-7 h-7 rounded-lg bg-cyan/15 border border-cyan/30 text-cyan flex items-center justify-center">
+                    <Layers className="w-3.5 h-3.5" />
+                  </span>
+                  Add Wing / Block
                 </h2>
-                <select
-                  required
+                <Select
+                  aria-label="Select Hostel for Block"
                   value={blockForm.hostelId}
                   onChange={(e) => setBlockForm({ ...blockForm, hostelId: e.target.value })}
-                  className="w-full px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm bg-white text-[#1e3831]"
                 >
-                  <option value="">Select Hostel Residence...</option>
+                  <option value="" className="bg-surface text-text">Select Hostel</option>
                   {hostels?.map((h) => (
-                    <option key={h._id} value={h._id}>
+                    <option key={h._id} value={h._id} className="bg-surface text-text">
                       {h.name} ({h.code})
                     </option>
                   ))}
-                </select>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    required
-                    placeholder="Wing Name (e.g. North Wing)"
-                    value={blockForm.name}
-                    onChange={(e) => setBlockForm({ ...blockForm, name: e.target.value })}
-                    className="w-full px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm focus:border-[#659287] focus:ring-1 focus:ring-[#659287] focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    required
-                    placeholder="Code (BLK-A)"
+                </Select>
+                <Input
+                  placeholder="Block Name (e.g. North Wing)"
+                  value={blockForm.name}
+                  onChange={(e) => setBlockForm({ ...blockForm, name: e.target.value })}
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <Input
+                    placeholder="Code (e.g. A)"
                     value={blockForm.code}
                     onChange={(e) => setBlockForm({ ...blockForm, code: e.target.value })}
-                    className="w-full px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm focus:border-[#659287] focus:ring-1 focus:ring-[#659287] focus:outline-none"
+                  />
+                  <Input
+                    type="number"
+                    min={1}
+                    placeholder="Floors"
+                    value={blockForm.floorsCount}
+                    onChange={(e) => setBlockForm({ ...blockForm, floorsCount: Number(e.target.value) })}
                   />
                 </div>
-                <button
-                  type="submit"
-                  disabled={createBlock.isPending}
-                  className="w-full py-2.5 bg-[#88BDA4] hover:bg-[#73a990] text-[#1e3831] text-xs font-bold rounded-xl transition"
+                <Button
+                  type="button"
+                  onClick={() => createBlock.mutate()}
+                  loading={createBlock.isPending}
+                  disabled={!blockForm.hostelId || !blockForm.name || !blockForm.code}
+                  className="w-full"
                 >
-                  Add Wing
-                </button>
-              </form>
+                  Add Block
+                </Button>
+              </Card>
 
-              {/* Add Room */}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  createRoom.mutate();
-                }}
-                className="bg-white p-5 rounded-2xl border border-[#B1D3B9] shadow-xs space-y-3"
-              >
-                <h2 className="text-sm font-bold text-[#1e3831] flex items-center gap-2">
-                  <DoorOpen className="w-4 h-4 text-[#659287]" /> 3. Add Room & Beds
+              {/* Create Room */}
+              <Card className="p-6 space-y-4">
+                <h2 className="text-sm font-bold text-text flex items-center gap-2">
+                  <span className="w-7 h-7 rounded-lg bg-success/15 border border-success/25 text-success flex items-center justify-center">
+                    <BedDouble className="w-3.5 h-3.5" />
+                  </span>
+                  Provision Room & Beds
                 </h2>
-                <select
-                  required
+                <Select
+                  aria-label="Select Hostel for Room"
                   value={roomForm.hostelId}
                   onChange={(e) => setRoomForm({ ...roomForm, hostelId: e.target.value, blockId: '' })}
-                  className="w-full px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm bg-white text-[#1e3831]"
                 >
-                  <option value="">Select Hostel Residence...</option>
+                  <option value="" className="bg-surface text-text">Select Hostel</option>
                   {hostels?.map((h) => (
-                    <option key={h._id} value={h._id}>
-                      {h.name} ({h.code})
+                    <option key={h._id} value={h._id} className="bg-surface text-text">
+                      {h.name}
                     </option>
                   ))}
-                </select>
-                <select
-                  required
+                </Select>
+                <Select
+                  aria-label="Select Block for Room"
                   value={roomForm.blockId}
                   onChange={(e) => setRoomForm({ ...roomForm, blockId: e.target.value })}
-                  className="w-full px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm bg-white text-[#1e3831]"
                 >
-                  <option value="">Select Wing / Block...</option>
+                  <option value="" className="bg-surface text-text">Select Block</option>
                   {blocks?.map((b) => (
-                    <option key={b._id} value={b._id}>
+                    <option key={b._id} value={b._id} className="bg-surface text-text">
                       {b.name} ({b.code})
                     </option>
                   ))}
-                </select>
+                </Select>
                 <div className="grid grid-cols-3 gap-2">
-                  <input
-                    type="text"
-                    required
-                    placeholder="Room # (101)"
+                  <Input
+                    placeholder="Room #"
                     value={roomForm.roomNumber}
                     onChange={(e) => setRoomForm({ ...roomForm, roomNumber: e.target.value })}
-                    className="px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm"
                   />
-                  <input
+                  <Input
                     type="number"
                     min={0}
                     placeholder="Floor"
                     value={roomForm.floor}
-                    onChange={(e) => setRoomForm({ ...roomForm, floor: parseInt(e.target.value, 10) || 0 })}
-                    className="px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm"
+                    onChange={(e) => setRoomForm({ ...roomForm, floor: Number(e.target.value) })}
                   />
-                  <input
-                    type="number"
-                    min={1}
-                    placeholder="Beds"
+                  <Select
+                    aria-label="Room Capacity"
                     value={roomForm.capacity}
-                    onChange={(e) => setRoomForm({ ...roomForm, capacity: parseInt(e.target.value, 10) || 1 })}
-                    className="px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm"
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <select
-                    value={roomForm.roomType}
-                    onChange={(e) => setRoomForm({ ...roomForm, roomType: e.target.value as any })}
-                    className="px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm bg-white flex-1 text-[#1e3831]"
+                    onChange={(e) => {
+                      const cap = Number(e.target.value);
+                      setRoomForm({
+                        ...roomForm,
+                        capacity: cap,
+                        roomType: cap === 1 ? 'SINGLE' : cap === 2 ? 'DOUBLE' : 'TRIPLE',
+                      });
+                    }}
                   >
-                    <option value="SINGLE">SINGLE</option>
-                    <option value="DOUBLE">DOUBLE</option>
-                    <option value="TRIPLE">TRIPLE</option>
-                    <option value="DORMITORY">DORMITORY</option>
-                  </select>
-                  <label className="flex items-center gap-1.5 text-xs text-[#1e3831] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={roomForm.isAccessible}
-                      onChange={(e) => setRoomForm({ ...roomForm, isAccessible: e.target.checked })}
-                      className="accent-[#659287]"
-                    />
-                    Accessible
-                  </label>
+                    <option value={1} className="bg-surface text-text">1 Bed</option>
+                    <option value={2} className="bg-surface text-text">2 Beds</option>
+                    <option value={3} className="bg-surface text-text">3 Beds</option>
+                  </Select>
                 </div>
-                <button
-                  type="submit"
-                  disabled={createRoom.isPending}
-                  className="w-full py-2.5 bg-[#659287] hover:bg-[#527a70] text-white text-xs font-bold rounded-xl transition"
+                <Button
+                  type="button"
+                  onClick={() => createRoom.mutate()}
+                  loading={createRoom.isPending}
+                  disabled={!roomForm.blockId || !roomForm.roomNumber}
+                  className="w-full"
                 >
-                  Save Room & Beds
-                </button>
-              </form>
+                  Create Room
+                </Button>
+              </Card>
             </div>
           )}
 
-          {/* Hostels Grid */}
-          <div className={`${isAdminOrWarden ? 'lg:col-span-2' : 'w-full'} space-y-4`}>
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-[#1e3831] flex items-center gap-2">
-                <Building2 className="w-5 h-5 text-[#659287]" />
-                Campus Residences ({hostels?.length ?? 0})
-              </h2>
-              {!isAdminOrWarden && (
-                <span className="text-xs text-[#3f5c53]">Browse available campus hostels</span>
+          {/* Existing Hostels Grid */}
+          <Card strong className="p-6 sm:p-7">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+              <div>
+                <h2 className="text-base font-bold text-text">Registered Hostels</h2>
+                <p className="text-xs text-muted mt-0.5">
+                  Campus residence halls with bed capacity distribution and status.
+                </p>
+              </div>
+              {hostels && (
+                <Badge variant="primary">{hostels.length} Buildings</Badge>
               )}
             </div>
-            <div className={`grid grid-cols-1 ${isAdminOrWarden ? 'md:grid-cols-2' : 'md:grid-cols-2 lg:grid-cols-3'} gap-4`}>
-              {hostels?.map((h) => (
-                <motion.div
-                  key={h._id}
-                  initial={{ opacity: 0, scale: 0.98 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  className="bg-white p-5 rounded-2xl border border-[#B1D3B9] shadow-xs hover:border-[#88BDA4] transition"
-                >
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <span className="text-[11px] font-bold text-[#1e3831] bg-[#E6F2DD] px-2.5 py-0.5 rounded-full border border-[#B1D3B9]">
-                        {h.code}
-                      </span>
-                      <h3 className="font-bold text-[#1e3831] text-base mt-2">{h.name}</h3>
-                    </div>
-                    <span className="text-[11px] px-2.5 py-1 rounded-full font-bold bg-[#E6F2DD] text-[#3f5c53]">
-                      {h.gender}
-                    </span>
+
+            {hostelsError ? (
+              <EmptyState
+                icon={<Building2 className="w-6 h-6" />}
+                title="Unable to Load Hostels"
+                description={getErrorMessage(hostelsErrorObj)}
+              />
+            ) : hostelsLoading ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {Array.from({ length: 3 }).map((_, idx) => (
+                  <div key={idx} className="glass-panel rounded-2xl p-5 space-y-3">
+                    <Skeleton className="h-5 w-40" />
+                    <Skeleton className="h-4 w-28" />
+                    <Skeleton className="h-2.5 w-full rounded-full" />
+                    <Skeleton className="h-4 w-24" />
                   </div>
-                  <div className="mt-4 pt-3 border-t border-[#B1D3B9]/50 flex items-center justify-between text-xs text-[#3f5c53]">
-                    <span className="flex items-center gap-1.5">
-                      <BedDouble className="w-4 h-4 text-[#659287]" />
-                      Capacity: <strong>{h.totalCapacity} beds</strong>
-                    </span>
-                    <span className="text-[11px] text-[#659287] font-mono">{h._id.slice(-6)}</span>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-          </div>
+                ))}
+              </div>
+            ) : hostels && hostels.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {hostels.map((h, idx) => {
+                  const pctOfCampusMax = Math.round(((h.totalCapacity || 0) / maxHostelCapacity) * 100);
+                  return (
+                    <motion.div
+                      key={h._id}
+                      initial={shouldReduceMotion ? undefined : { opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.25, delay: shouldReduceMotion ? 0 : idx * 0.04 }}
+                    >
+                      <div className="p-5 space-y-4 h-full flex flex-col justify-between rounded-2xl bg-surface/50 border border-border/15 hover:border-border/35 transition">
+                        <div className="space-y-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-bold text-text text-base truncate">{h.name}</p>
+                              <p className="text-xs font-mono text-muted mt-0.5">{h.code}</p>
+                            </div>
+                            <Badge variant={GENDER_BADGE[h.gender] || 'neutral'}>
+                              {h.gender}
+                            </Badge>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="text-muted font-medium">Capacity Scale</span>
+                              <span className="font-bold text-text">
+                                {h.totalCapacity || 0} beds
+                              </span>
+                            </div>
+                            <div className="h-2 w-full rounded-full bg-surface-elevated/80 border border-border/15 overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-cyan transition-all duration-500"
+                                style={{ width: `${Math.max(8, pctOfCampusMax)}%` }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="pt-3 border-t border-border/15 flex items-center justify-between text-xs">
+                          <span className="text-muted">Residence Status</span>
+                          <Badge variant={h.isActive ? 'success' : 'neutral'} dot>
+                            {h.isActive ? 'Active' : 'Inactive'}
+                          </Badge>
+                        </div>
+                      </div>
+                    </motion.div>
+                  );
+                })}
+              </div>
+            ) : (
+              <EmptyState
+                icon={<Building2 className="w-6 h-6" />}
+                title="No Hostels Registered"
+                description="Add a campus residence building above to begin provisioning blocks, rooms, and beds."
+              />
+            )}
+          </Card>
         </div>
       ) : (
-        <div className={`grid grid-cols-1 ${isAdminOrWarden ? 'lg:grid-cols-3' : 'lg:grid-cols-1'} gap-6`}>
-          {/* Create Cycle (Admins & Wardens Only) */}
-          {isAdminOrWarden && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                createCycle.mutate();
-              }}
-              className="bg-white p-6 rounded-2xl border border-[#B1D3B9] shadow-xs space-y-3.5"
-            >
-              <h2 className="text-base font-bold text-[#1e3831] flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-[#659287]" /> Schedule Application Window
+        <div className={`grid grid-cols-1 ${isStaff ? 'lg:grid-cols-3' : ''} gap-6`}>
+          {isStaff && (
+            <Card className="p-6 space-y-4 h-fit">
+              <h2 className="text-sm font-bold text-text flex items-center gap-2">
+                <span className="w-7 h-7 rounded-lg bg-surface-elevated/80 border border-border/20 text-text flex items-center justify-center">
+                  <CalendarClock className="w-3.5 h-3.5" />
+                </span>
+                New Allocation Cycle
               </h2>
-              <input
-                type="text"
-                required
-                placeholder="Round Title (e.g. Fall 2026 Room Allotment)"
+              <Input
+                placeholder="Title (e.g. Fall 2026 Allotment)"
                 value={cycleForm.title}
                 onChange={(e) => setCycleForm({ ...cycleForm, title: e.target.value })}
-                className="w-full px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm focus:border-[#659287] focus:ring-1 focus:ring-[#659287] focus:outline-none"
               />
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  required
-                  placeholder="2026-2027"
+              <div className="grid grid-cols-2 gap-3">
+                <Input
+                  placeholder="Year (e.g. 2026-2027)"
                   value={cycleForm.academicYear}
                   onChange={(e) => setCycleForm({ ...cycleForm, academicYear: e.target.value })}
-                  className="px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm"
                 />
-                <input
-                  type="number"
-                  min={1}
-                  max={8}
+                <Select
+                  aria-label="Semester"
                   value={cycleForm.semester}
-                  onChange={(e) => setCycleForm({ ...cycleForm, semester: parseInt(e.target.value, 10) || 1 })}
-                  className="px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm"
-                />
+                  onChange={(e) => setCycleForm({ ...cycleForm, semester: e.target.value })}
+                >
+                  <option value="FALL" className="bg-surface text-text">FALL</option>
+                  <option value="SPRING" className="bg-surface text-text">SPRING</option>
+                  <option value="SUMMER" className="bg-surface text-text">SUMMER</option>
+                </Select>
               </div>
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-[#659287] mb-1">Applications Open</label>
-                <input
-                  type="datetime-local"
-                  value={cycleForm.windowStart}
-                  onChange={(e) => setCycleForm({ ...cycleForm, windowStart: e.target.value })}
-                  className="w-full px-3 py-2 border border-[#B1D3B9] rounded-xl text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-[#659287] mb-1">Applications Close</label>
-                <input
-                  type="datetime-local"
-                  value={cycleForm.windowEnd}
-                  onChange={(e) => setCycleForm({ ...cycleForm, windowEnd: e.target.value })}
-                  className="w-full px-3 py-2 border border-[#B1D3B9] rounded-xl text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-[#659287] mb-1">Auditing Reference Seed</label>
-                <input
-                  type="number"
-                  value={cycleForm.randomSeed}
-                  onChange={(e) => setCycleForm({ ...cycleForm, randomSeed: parseInt(e.target.value, 10) || 42 })}
-                  className="w-full px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={createCycle.isPending}
-                className="w-full py-2.5 bg-[#659287] hover:bg-[#527a70] text-white text-xs font-bold rounded-xl transition"
+              <Input
+                type="datetime-local"
+                label="Window Start"
+                value={cycleForm.windowStart}
+                onChange={(e) => setCycleForm({ ...cycleForm, windowStart: e.target.value })}
+              />
+              <Input
+                type="datetime-local"
+                label="Window End"
+                value={cycleForm.windowEnd}
+                onChange={(e) => setCycleForm({ ...cycleForm, windowEnd: e.target.value })}
+              />
+              <Input
+                type="number"
+                label="Lottery Seed"
+                value={cycleForm.randomSeed}
+                onChange={(e) => setCycleForm({ ...cycleForm, randomSeed: Number(e.target.value) })}
+              />
+              <Button
+                type="button"
+                onClick={() => createCycle.mutate()}
+                loading={createCycle.isPending}
+                disabled={!cycleForm.title}
+                className="w-full"
               >
-                Open Application Window
-              </button>
-            </form>
+                Create Cycle
+              </Button>
+            </Card>
           )}
 
-          {/* Cycles List */}
-          <div className={`${isAdminOrWarden ? 'lg:col-span-2' : 'w-full max-w-4xl mx-auto'} space-y-4`}>
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-[#1e3831]">Scheduled Allotment Rounds ({cycles?.length ?? 0})</h2>
-              {!isAdminOrWarden && (
-                <span className="text-xs text-[#3f5c53]">Current and upcoming room application windows</span>
-              )}
+          <Card strong className={`${isStaff ? 'lg:col-span-2' : ''} p-6 sm:p-7 space-y-4`}>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-text">All Allocation Cycles</h2>
+              {cycles && <Badge variant="primary">{cycles.length} Cycles</Badge>}
             </div>
 
-            {cycles?.map((c) => (
-              <div
-                key={c._id}
-                className="bg-white p-5 rounded-2xl border border-[#B1D3B9] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                      c.status === 'OPEN'
-                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                        : c.status === 'CLOSED'
-                        ? 'bg-slate-100 text-slate-700 border border-slate-300'
-                        : 'bg-[#E6F2DD] text-[#1e3831] border border-[#B1D3B9]'
-                    }`}>
-                      {c.status === 'OPEN' ? 'ACCEPTING APPLICATIONS' : c.status}
-                    </span>
-                    <span className="text-xs text-[#3f5c53]">
-                      Academic Year {c.academicYear} · Semester {c.semester}
-                    </span>
+            {cyclesError ? (
+              <EmptyState
+                icon={<CalendarClock className="w-6 h-6" />}
+                title="Unable to Load Cycles"
+                description={getErrorMessage(cyclesErrorObj)}
+              />
+            ) : cyclesLoading ? (
+              <div className="space-y-3">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <div key={i} className="glass-panel rounded-2xl p-4 space-y-2">
+                    <Skeleton className="h-5 w-52" />
+                    <Skeleton className="h-4 w-36" />
                   </div>
-                  <h3 className="text-base font-bold text-[#1e3831] mt-1.5">{c.title}</h3>
-                  <div className="text-xs text-[#3f5c53] mt-1 space-y-0.5">
-                    <p>
-                      <strong>Application Window:</strong> {new Date(c.windowStart).toLocaleDateString()} — {new Date(c.windowEnd).toLocaleDateString()}
-                    </p>
-                    <p className="text-[11px] text-[#659287]">
-                      Applicants: {c.totalApplicantsCount} · Allotted: {c.allocatedCount} · Waiting List: {c.waitlistedCount}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {isAdminOrWarden ? (
-                    ['OPEN', 'CLOSED'].map((st) => (
-                      <button
-                        key={st}
-                        onClick={() => updateCycleStatus.mutate({ id: c._id, status: st })}
-                        disabled={c.status === st}
-                        className="px-3 py-1.5 rounded-lg border border-[#B1D3B9] text-xs font-bold text-[#1e3831] hover:bg-[#E6F2DD] disabled:opacity-40 transition"
-                      >
-                        Set {st}
-                      </button>
-                    ))
-                  ) : (
-                    c.status === 'OPEN' ? (
-                      <Link
-                        href="/student/apply"
-                        className="px-4 py-2 bg-[#659287] hover:bg-[#527a70] text-white text-xs font-bold rounded-xl shadow-xs transition flex items-center gap-1.5"
-                      >
-                        Apply for Room
-                      </Link>
-                    ) : (
-                      <span className="px-3 py-1 bg-slate-100 text-slate-500 text-xs font-medium rounded-lg">
-                        Round {c.status.toLowerCase()}
-                      </span>
-                    )
-                  )}
-                </div>
+                ))}
               </div>
-            ))}
-          </div>
+            ) : cycles && cycles.length > 0 ? (
+              <div className="space-y-3">
+                {cycles.map((c) => (
+                  <div
+                    key={c._id}
+                    className="p-4 rounded-2xl bg-surface/50 border border-border/15 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-border/35 transition"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <p className="font-bold text-text text-sm truncate">{c.title}</p>
+                      <p className="text-xs text-muted">
+                        {c.academicYear} · {c.semester} · Seed {c.randomSeed ?? 42}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <Badge variant={CYCLE_BADGE[c.status] || 'neutral'} dot>
+                        {c.status}
+                      </Badge>
+                      {isStaff && c.status === 'DRAFT' && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => updateCycleStatus.mutate({ id: c._id, status: 'OPEN' })}
+                        >
+                          Open Intake
+                        </Button>
+                      )}
+                      {isStaff && c.status === 'OPEN' && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => updateCycleStatus.mutate({ id: c._id, status: 'FROZEN' })}
+                        >
+                          Freeze Intake
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyState
+                icon={<CalendarClock className="w-6 h-6" />}
+                title="No Allocation Cycles Created"
+                description="Create a semester allocation cycle to open applications and execute room matching."
+              />
+            )}
+          </Card>
         </div>
       )}
     </div>

@@ -2,14 +2,34 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Lock, Mail, User, Hash, ArrowRight, CheckCircle2, AlertCircle } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
+import {
+  Lock,
+  Mail,
+  User,
+  Hash,
+  ArrowRight,
+  CheckCircle2,
+  Building2,
+} from 'lucide-react';
 import { api, getErrorMessage } from '@/lib/api';
-import { useAuthStore, UserRole } from '@/store/authStore';
+import { useAuthStore } from '@/store/authStore';
+import {
+  Button,
+  Card,
+  Input,
+  Select,
+  Tabs,
+  Toast,
+  Badge,
+} from '@/components/ui';
+
+type GenderOption = 'MALE' | 'FEMALE' | 'OTHER';
 
 export default function AuthPage() {
   const router = useRouter();
   const setAuth = useAuthStore((s) => s.setAuth);
+  const shouldReduceMotion = useReducedMotion();
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [loading, setLoading] = useState(false);
@@ -21,7 +41,7 @@ export default function AuthPage() {
     email: '',
     password: '',
     fullName: '',
-    gender: 'MALE' as 'MALE' | 'FEMALE' | 'OTHER',
+    gender: 'MALE' as GenderOption,
     department: 'CSE',
     yearOfStudy: 2,
     isAccessibleNeed: false,
@@ -29,6 +49,10 @@ export default function AuthPage() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!loginForm.emailOrReg.trim() || !loginForm.password) {
+      setError('Please enter both your email/registration ID and password.');
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -45,6 +69,10 @@ export default function AuthPage() {
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (regForm.password.length < 8) {
+      setError('Password must be at least 8 characters long.');
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -60,243 +88,174 @@ export default function AuthPage() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12 bg-gradient-to-b from-[#E6F2DD]/30 via-[#f7faf5] to-[#ffffff]">
+    <main className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-10">
       <motion.div
-        initial={{ opacity: 0, y: 16 }}
+        initial={shouldReduceMotion ? undefined : { opacity: 0, y: 16 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4 }}
-        className="w-full max-w-lg bg-white rounded-3xl shadow-sm border border-[#B1D3B9] overflow-hidden"
+        transition={{ duration: 0.3, ease: 'easeOut' }}
+        className="w-full max-w-lg"
       >
-        {/* Switcher */}
-        <div className="p-1.5 bg-[#E6F2DD] m-6 mb-0 rounded-2xl grid grid-cols-2 gap-1 border border-[#B1D3B9]/60">
-          {(['login', 'register'] as const).map((tab) => (
-            <button
-              key={tab}
-              type="button"
-              onClick={() => {
-                setMode(tab);
-                setError(null);
-              }}
-              className={`relative py-2.5 text-xs font-bold uppercase tracking-wider rounded-xl transition-colors ${
-                mode === tab ? 'text-[#1e3831]' : 'text-[#659287] hover:text-[#1e3831]'
-              }`}
-            >
-              {mode === tab && (
-                <motion.span
-                  layoutId="auth-tab"
-                  transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-                  className="absolute inset-0 bg-white rounded-xl shadow-xs border border-[#88BDA4]/40"
-                />
-              )}
-              <span className="relative z-10">{tab === 'login' ? 'Student & Staff Login' : 'New Registration'}</span>
-            </button>
-          ))}
-        </div>
+        <Card strong className="overflow-hidden p-6 sm:p-8 space-y-6">
+          <div className="flex items-center justify-between">
+            <Badge variant="primary">
+              <Building2 className="w-3 h-3" /> Campus Residence Auth
+            </Badge>
+            <span className="text-[11px] font-mono text-muted">HTTPS · JWT Secured</span>
+          </div>
 
-        <div className="p-6 sm:p-8">
-          <AnimatePresence mode="wait">
-            {error && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                className="mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-center gap-2"
-              >
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-                {error}
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <Tabs
+            layoutId="auth-mode-tab"
+            fullWidth
+            value={mode}
+            onChange={(val) => {
+              setMode(val);
+              setError(null);
+            }}
+            options={[
+              { value: 'login', label: 'Student & Staff Login' },
+              { value: 'register', label: 'New Registration' },
+            ]}
+          />
+
+          <Toast message={error} type="error" onDismiss={() => setError(null)} />
 
           {mode === 'login' ? (
-            <motion.form
-              key="login-form"
-              initial={{ opacity: 0, x: -10 }}
-              animate={{ opacity: 1, x: 0 }}
-              onSubmit={handleLogin}
-              className="space-y-4"
-            >
+            <form onSubmit={handleLogin} className="space-y-4" noValidate>
               <div>
-                <h1 className="text-2xl font-bold text-[#1e3831]">Sign in to your account</h1>
-                <p className="text-xs text-[#3f5c53] mt-1">
+                <h1 className="text-2xl font-extrabold text-text tracking-tight">
+                  Sign in to your account
+                </h1>
+                <p className="text-xs text-muted mt-1">
                   Enter your official college email address or student registration number.
                 </p>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-[#1e3831] uppercase mb-1.5">
-                  Email or Registration ID
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-[#659287] absolute left-3.5 top-3" />
-                  <input
-                    type="text"
-                    required
-                    value={loginForm.emailOrReg}
-                    onChange={(e) => setLoginForm({ ...loginForm, emailOrReg: e.target.value })}
-                    placeholder="student@university.edu or 2026CSE001"
-                    className="w-full pl-10 pr-4 py-2.5 border border-[#B1D3B9] rounded-xl text-sm focus:border-[#659287] focus:ring-1 focus:ring-[#659287] focus:outline-none"
-                  />
-                </div>
-              </div>
+              <Input
+                label="Email or Registration ID"
+                type="text"
+                required
+                icon={<Mail className="w-4 h-4" />}
+                value={loginForm.emailOrReg}
+                onChange={(e) => setLoginForm({ ...loginForm, emailOrReg: e.target.value })}
+                placeholder="student@university.edu or 2026CS001"
+              />
 
-              <div>
-                <label className="block text-xs font-bold text-[#1e3831] uppercase mb-1.5">
-                  Password
-                </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-[#659287] absolute left-3.5 top-3" />
-                  <input
-                    type="password"
-                    required
-                    value={loginForm.password}
-                    onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
-                    placeholder="Enter your account password"
-                    className="w-full pl-10 pr-4 py-2.5 border border-[#B1D3B9] rounded-xl text-sm focus:border-[#659287] focus:ring-1 focus:ring-[#659287] focus:outline-none"
-                  />
-                </div>
-              </div>
+              <Input
+                label="Password"
+                type="password"
+                required
+                icon={<Lock className="w-4 h-4" />}
+                value={loginForm.password}
+                onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
+                placeholder="Enter your account password"
+              />
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3 rounded-xl bg-[#659287] hover:bg-[#527a70] disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-xs transition"
-              >
+              <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
                 {loading ? 'Verifying credentials...' : 'Sign In'}
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </motion.form>
+                {!loading && <ArrowRight className="w-4 h-4" />}
+              </Button>
+            </form>
           ) : (
-            <motion.form
-              key="register-form"
-              initial={{ opacity: 0, x: 10 }}
-              animate={{ opacity: 1, x: 0 }}
-              onSubmit={handleRegister}
-              className="space-y-3.5"
-            >
+            <form onSubmit={handleRegister} className="space-y-4">
               <div>
-                <h1 className="text-2xl font-bold text-[#1e3831]">Create Your Student Profile</h1>
-                <p className="text-xs text-[#3f5c53] mt-1">
-                  Fill in your academic and hostel profile details to get started.
+                <h1 className="text-2xl font-extrabold text-text tracking-tight">
+                  Create Your Student Profile
+                </h1>
+                <p className="text-xs text-muted mt-1">
+                  Fill in your academic and residence profile details to get started.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-[#1e3831] uppercase mb-1">
-                    Full Name
-                  </label>
-                  <div className="relative">
-                    <User className="w-3.5 h-3.5 text-[#659287] absolute left-3 top-3" />
-                    <input
-                      type="text"
-                      required
-                      value={regForm.fullName}
-                      onChange={(e) => setRegForm({ ...regForm, fullName: e.target.value })}
-                      placeholder="e.g. Aarav Sharma"
-                      className="w-full pl-9 pr-3 py-2 border border-[#B1D3B9] rounded-xl text-sm focus:border-[#659287] focus:ring-1 focus:ring-[#659287] focus:outline-none"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#1e3831] uppercase mb-1">
-                    Registration No.
-                  </label>
-                  <div className="relative">
-                    <Hash className="w-3.5 h-3.5 text-[#659287] absolute left-3 top-3" />
-                    <input
-                      type="text"
-                      required
-                      value={regForm.registrationNumber}
-                      onChange={(e) => setRegForm({ ...regForm, registrationNumber: e.target.value })}
-                      placeholder="e.g. 2026CSE001"
-                      className="w-full pl-9 pr-3 py-2 border border-[#B1D3B9] rounded-xl text-sm focus:border-[#659287] focus:ring-1 focus:ring-[#659287] focus:outline-none"
-                    />
-                  </div>
-                </div>
+                <Input
+                  label="Full Name"
+                  type="text"
+                  required
+                  icon={<User className="w-3.5 h-3.5" />}
+                  value={regForm.fullName}
+                  onChange={(e) => setRegForm({ ...regForm, fullName: e.target.value })}
+                  placeholder="e.g. Aarav Sharma"
+                />
+                <Input
+                  label="Registration No."
+                  type="text"
+                  required
+                  icon={<Hash className="w-3.5 h-3.5" />}
+                  value={regForm.registrationNumber}
+                  onChange={(e) =>
+                    setRegForm({ ...regForm, registrationNumber: e.target.value })
+                  }
+                  placeholder="e.g. 2026CSE001"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-[#1e3831] uppercase mb-1">
-                    Campus Email
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    value={regForm.email}
-                    onChange={(e) => setRegForm({ ...regForm, email: e.target.value })}
-                    placeholder="student@university.edu"
-                    className="w-full px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm focus:border-[#659287] focus:ring-1 focus:ring-[#659287] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#1e3831] uppercase mb-1">
-                    Password (min 8 chars)
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={8}
-                    value={regForm.password}
-                    onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
-                    placeholder="Create a secure password"
-                    className="w-full px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm focus:border-[#659287] focus:ring-1 focus:ring-[#659287] focus:outline-none"
-                  />
-                </div>
+                <Input
+                  label="Campus Email"
+                  type="email"
+                  required
+                  value={regForm.email}
+                  onChange={(e) => setRegForm({ ...regForm, email: e.target.value })}
+                  placeholder="student@university.edu"
+                />
+                <Input
+                  label="Password (min 8 chars)"
+                  type="password"
+                  required
+                  minLength={8}
+                  error={
+                    regForm.password.length > 0 && regForm.password.length < 8
+                      ? 'Minimum 8 characters required'
+                      : undefined
+                  }
+                  value={regForm.password}
+                  onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
+                  placeholder="Create a secure password"
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-[#1e3831] uppercase mb-1">
-                    Gender
-                  </label>
-                  <select
-                    value={regForm.gender}
-                    onChange={(e) => setRegForm({ ...regForm, gender: e.target.value as any })}
-                    className="w-full px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm bg-white focus:border-[#659287] focus:ring-1 focus:ring-[#659287] focus:outline-none text-[#1e3831]"
-                  >
-                    <option value="MALE">Male</option>
-                    <option value="FEMALE">Female</option>
-                    <option value="OTHER">Other</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-[#1e3831] uppercase mb-1">
-                    Department
-                  </label>
-                  <input
-                    type="text"
-                    value={regForm.department}
-                    onChange={(e) => setRegForm({ ...regForm, department: e.target.value })}
-                    placeholder="e.g. CSE"
-                    className="w-full px-3 py-2 border border-[#B1D3B9] rounded-xl text-sm bg-white focus:border-[#659287] focus:ring-1 focus:ring-[#659287] focus:outline-none text-[#1e3831]"
-                  />
-                </div>
+                <Select
+                  label="Gender"
+                  value={regForm.gender}
+                  onChange={(e) =>
+                    setRegForm({ ...regForm, gender: e.target.value as GenderOption })
+                  }
+                >
+                  <option value="MALE">Male</option>
+                  <option value="FEMALE">Female</option>
+                  <option value="OTHER">Other</option>
+                </Select>
+
+                <Input
+                  label="Department"
+                  type="text"
+                  value={regForm.department}
+                  onChange={(e) => setRegForm({ ...regForm, department: e.target.value })}
+                  placeholder="e.g. CSE"
+                />
               </div>
 
-              <label className="flex items-center gap-2 text-xs text-[#3f5c53] pt-1 cursor-pointer">
+              <label className="flex items-center gap-2.5 text-xs text-muted pt-1 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={regForm.isAccessibleNeed}
-                  onChange={(e) => setRegForm({ ...regForm, isAccessibleNeed: e.target.checked })}
-                  className="accent-[#659287] w-4 h-4 rounded"
+                  onChange={(e) =>
+                    setRegForm({ ...regForm, isAccessibleNeed: e.target.checked })
+                  }
+                  className="accent-cyan w-4 h-4 rounded"
                 />
-                Require ground-floor or wheelchair accessible accommodation
+                <span>Require ground-floor or wheelchair accessible accommodation</span>
               </label>
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3 rounded-xl bg-[#659287] hover:bg-[#527a70] disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-xs transition mt-2"
-              >
+              <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
                 {loading ? 'Creating student profile...' : 'Complete Registration'}
-                <CheckCircle2 className="w-4 h-4" />
-              </button>
-            </motion.form>
+                {!loading && <CheckCircle2 className="w-4 h-4" />}
+              </Button>
+            </form>
           )}
-        </div>
+        </Card>
       </motion.div>
-    </div>
+    </main>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   Sparkles,
   Users,
@@ -13,6 +13,7 @@ import {
   Lock,
   Bed,
 } from 'lucide-react';
+import { Badge, Card } from '@/components/ui';
 
 export interface RoommateInfo {
   fullName: string;
@@ -68,10 +69,10 @@ const DIMENSIONS = [
   },
 ];
 
-function getHarmonyBadge(score: number) {
-  if (score >= 85) return { text: 'Excellent Match', cls: 'bg-[#E6F2DD] text-[#1e3831] border-[#88BDA4]' };
-  if (score >= 70) return { text: 'Strong Match', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
-  return { text: 'Balanced Match', cls: 'bg-amber-50 text-amber-800 border-amber-200' };
+function getHarmonyBadge(score: number): { text: string; variant: 'success' | 'primary' | 'warning' } {
+  if (score >= 85) return { text: 'Excellent Match', variant: 'success' };
+  if (score >= 70) return { text: 'Strong Match', variant: 'primary' };
+  return { text: 'Balanced Match', variant: 'warning' };
 }
 
 export default function CompatibilityBreakdownCard({
@@ -80,84 +81,68 @@ export default function CompatibilityBreakdownCard({
   roommates = [],
   compatibilityBreakdown,
 }: CompatibilityBreakdownProps) {
+  const shouldReduceMotion = useReducedMotion();
   const badge = getHarmonyBadge(matchScore);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: 0.1, duration: 0.4 }}
-      className="bg-white rounded-3xl border border-[#B1D3B9] shadow-xs p-6 sm:p-8 space-y-6"
-    >
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-[#B1D3B9]/50">
+    <Card className="p-6 sm:p-8 space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-border/15">
         <div className="flex items-start gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-[#E6F2DD] text-[#659287] border border-[#B1D3B9] flex items-center justify-center shrink-0">
+          <div className="w-11 h-11 rounded-2xl bg-surface-elevated/80 text-text border border-border/20 flex items-center justify-center shrink-0">
             <Sparkles className="w-5 h-5" />
           </div>
           <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#659287]">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-muted">
               Why You Were Matched
             </span>
-            <h3 className="text-lg font-extrabold text-[#1e3831]">
-              Roommate Compatibility Breakdown
-            </h3>
+            <h3 className="text-lg font-extrabold text-text">Roommate Compatibility Breakdown</h3>
           </div>
         </div>
 
         <div className="flex items-center gap-3 self-start sm:self-auto">
-          <span className={`px-3 py-1 rounded-full text-xs font-bold border ${badge.cls}`}>
-            {badge.text}
-          </span>
-          <div className="px-4 py-2 rounded-2xl bg-[#1e3831] text-white text-center">
+          <Badge variant={badge.variant}>{badge.text}</Badge>
+          <div className="px-4 py-2 rounded-2xl bg-pill-active text-pill-active-text border border-border/25 text-center">
             <p className="text-lg font-extrabold leading-none">{matchScore}%</p>
-            <p className="text-[9px] uppercase tracking-wider text-[#B1D3B9] mt-0.5">Overall Fit</p>
+            <p className="text-[9px] uppercase tracking-wider opacity-85 mt-0.5">Overall Fit</p>
           </div>
         </div>
       </div>
 
-      {/* Roommate Directory Chips */}
       <div>
-        <p className="text-[11px] font-bold uppercase tracking-wider text-[#659287] mb-3 flex items-center gap-1.5">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-muted mb-3 flex items-center gap-1.5">
           <Users className="w-3.5 h-3.5" />
           Assigned Roommates ({roommates.length})
         </p>
 
         {roommates.length === 0 ? (
-          <div className="p-4 rounded-2xl bg-[#f7faf5] border border-[#B1D3B9]/60 text-xs text-[#3f5c53]">
+          <div className="p-4 rounded-2xl bg-surface/50 border border-border/15 text-xs text-muted">
             {roomType === 'SINGLE'
-              ? 'You have been allotted a Private Single Room based on your preferences and priority ranking.'
-              : 'No co-occupants are currently assigned to the remaining beds in this room for this round.'}
+              ? 'You have been assigned to a Single Occupancy room with private living space.'
+              : 'Co-allottee roster details will appear once roommates are finalized.'}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {roommates.map((rm, idx) => (
               <div
                 key={`${rm.registrationNumber}-${idx}`}
-                className="p-3.5 rounded-2xl bg-[#E6F2DD]/35 border border-[#B1D3B9] flex items-center justify-between gap-3"
+                className="p-3.5 rounded-2xl bg-surface/50 border border-border/15 flex items-center justify-between gap-3"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-[#659287] text-white font-bold text-xs flex items-center justify-center shrink-0">
-                    {rm.fullName
-                      .split(' ')
-                      .map((n) => n[0])
-                      .join('')
-                      .slice(0, 2)
-                      .toUpperCase()}
+                  <div className="w-9 h-9 rounded-full bg-pill-active text-pill-active-text border border-border/25 font-bold text-xs flex items-center justify-center shrink-0">
+                    {rm.fullName.charAt(0).toUpperCase()}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-[#1e3831] truncate">{rm.fullName}</p>
-                    <p className="text-[11px] text-[#3f5c53] truncate">
-                      {rm.registrationNumber}
-                      {rm.department ? ` · ${rm.department}` : ''}
+                    <p className="text-xs font-bold text-text truncate">{rm.fullName}</p>
+                    <p className="text-[11px] text-muted truncate">
+                      {rm.department || 'Campus Resident'}
+                      {rm.yearOfStudy ? ` · Year ${rm.yearOfStudy}` : ''}
                     </p>
                   </div>
                 </div>
                 {rm.bedLabel && (
-                  <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#B1D3B9] text-[11px] font-bold text-[#1e3831]">
-                    <Bed className="w-3 h-3 text-[#659287]" />
-                    Bed {rm.bedLabel}
-                  </span>
+                  <Badge variant="default" className="shrink-0">
+                    <Bed className="w-3 h-3" /> Bed {rm.bedLabel}
+                  </Badge>
                 )}
               </div>
             ))}
@@ -165,40 +150,49 @@ export default function CompatibilityBreakdownCard({
         )}
       </div>
 
-      {/* Trait Similarity Bars */}
-      {compatibilityBreakdown && roommates.length > 0 && (
+      {compatibilityBreakdown && (
         <div className="space-y-4">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-[#659287]">
-            Lifestyle Factor Alignment
+          <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
+            Living-Habit Dimension Fit
           </p>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {DIMENSIONS.map((dim, i) => {
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {DIMENSIONS.map((dim, idx) => {
               const Icon = dim.icon;
-              const pct = Math.min(100, Math.max(0, compatibilityBreakdown[dim.key] ?? 80));
+              const score = compatibilityBreakdown[dim.key] ?? matchScore;
+              const barClass =
+                score >= 85 ? 'bg-success' : score >= 70 ? 'bg-cyan' : 'bg-warning';
+
               return (
                 <div
                   key={dim.key}
-                  className="p-3.5 rounded-2xl border border-[#B1D3B9]/70 bg-[#f7faf5]/60 space-y-2"
+                  className="p-3.5 rounded-2xl bg-surface/45 border border-border/15 space-y-2"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Icon className="w-4 h-4 text-[#659287] shrink-0" />
-                      <span className="text-xs font-bold text-[#1e3831] truncate">{dim.label}</span>
-                    </div>
-                    <span className="text-xs font-extrabold text-[#1e3831] shrink-0">{pct}%</span>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-text flex items-center gap-1.5">
+                      <Icon className="w-3.5 h-3.5 text-cyan shrink-0" />
+                      {dim.label}
+                    </span>
+                    <span className="font-extrabold text-text">{Math.round(score)}%</span>
                   </div>
-
-                  <div className="h-2 w-full rounded-full bg-[#E6F2DD] overflow-hidden border border-[#B1D3B9]/40">
+                  <div className="w-full h-2 rounded-full bg-surface-elevated/70 overflow-hidden">
                     <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: `${pct}%` }}
-                      transition={{ duration: 0.6, delay: 0.15 + i * 0.06, ease: 'easeOut' }}
-                      className={`h-full rounded-full ${
-                        pct >= 80 ? 'bg-[#659287]' : pct >= 60 ? 'bg-[#88BDA4]' : 'bg-amber-400'
-                      }`}
+                      initial={shouldReduceMotion ? undefined : { width: 0 }}
+                      whileInView={{ width: `${Math.min(100, Math.max(8, score))}%` }}
+                      viewport={{ once: true }}
+                      transition={{
+                        duration: shouldReduceMotion ? 0 : 0.6,
+                        delay: shouldReduceMotion ? 0 : idx * 0.05,
+                        ease: 'easeOut',
+                      }}
+                      className={`h-full rounded-full ${barClass}`}
+                      style={
+                        shouldReduceMotion
+                          ? { width: `${Math.min(100, Math.max(8, score))}%` }
+                          : undefined
+                      }
                     />
                   </div>
-                  <p className="text-[10px] text-[#3f5c53]">{dim.hint}</p>
+                  <p className="text-[10px] text-muted">{dim.hint}</p>
                 </div>
               );
             })}
@@ -206,13 +200,12 @@ export default function CompatibilityBreakdownCard({
         </div>
       )}
 
-      {/* DPDP Privacy Guarantee Footer */}
-      <div className="pt-4 border-t border-[#B1D3B9]/40 flex items-center gap-2 text-[11px] text-[#3f5c53]">
-        <Lock className="w-3.5 h-3.5 text-[#659287] shrink-0" />
+      <div className="p-3.5 rounded-2xl bg-surface/45 border border-border/15 flex items-start gap-2.5 text-[11px] text-muted leading-relaxed">
+        <Lock className="w-4 h-4 text-text shrink-0 mt-0.5" />
         <span>
-          <strong>Privacy Protected (DPDP Act):</strong> Raw lifestyle questionnaire answers and personal notes are encrypted at rest and never disclosed to roommates. Only derived pairwise harmony scores are shown.
+          <strong className="text-text">Privacy Protected:</strong> Only aggregate alignment scores are displayed. Individual roommate questionnaire responses remain strictly confidential.
         </span>
       </div>
-    </motion.div>
+    </Card>
   );
 }

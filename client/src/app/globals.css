@@ -2,24 +2,181 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --background: #f7faf5;
-  --foreground: #1c2e28;
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --color-background: 12 16 24;
+  --color-surface: 20 24 34;
+  --color-surface-elevated: 32 38 52;
+  --color-border: 255 255 255;
+  --color-text: 248 250 252;
+  --color-muted: 203 213 225;
+  --color-primary: 24 31 46;
+  --color-primary-text: 248 250 252;
+  --color-accent: 148 163 184;
+  --color-cyan: 56 189 248;
+  --color-success: 34 197 94;
+  --color-warning: 245 158 11;
+  --color-danger: 244 63 94;
+  --color-pill-active: 20 26 38;
+  --color-pill-active-text: 248 250 252;
+
+  --glass-bg: rgba(255, 255, 255, 0.1);
+  --glass-fallback-bg: rgba(20, 22, 30, 0.85);
+  --glass-strong-bg: rgba(18, 22, 32, 0.72);
+  --glass-strong-fallback-bg: rgba(18, 20, 28, 0.94);
+  --glass-pill-bg: rgba(255, 255, 255, 0.11);
+  --glass-border: rgba(255, 255, 255, 0.18);
+  --glass-border-hover: rgba(255, 255, 255, 0.34);
+  --shadow-glass: 0 20px 50px -15px rgba(0, 0, 0, 0.55), inset 0 1px 0 0 rgba(255, 255, 255, 0.22);
+  --shadow-glass-hover: 0 26px 60px -15px rgba(0, 0, 0, 0.68), inset 0 1px 0 0 rgba(255, 255, 255, 0.32);
+  --shadow-pill: 0 10px 30px -10px rgba(0, 0, 0, 0.45), inset 0 1px 0 0 rgba(255, 255, 255, 0.22);
+
+  --photo-overlay: linear-gradient(
+    180deg,
+    rgba(10, 14, 22, 0.48) 0%,
+    rgba(10, 14, 22, 0.58) 52%,
+    rgba(8, 10, 16, 0.72) 100%
+  );
+  --photo-fallback-bg: radial-gradient(circle at 75% 25%, #2a3447 0%, #141923 55%, #0b0e14 100%);
 }
 
-body {
-  color: var(--foreground);
-  background: #f7faf5;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, "Open Sans", "Helvetica Neue", sans-serif;
+[data-theme='light'] {
+  color-scheme: light;
+  --color-background: 238 242 248;
+  --color-surface: 255 255 255;
+  --color-surface-elevated: 241 245 249;
+  --color-border: 15 23 42;
+  --color-text: 15 23 42;
+  --color-muted: 51 65 85;
+  --color-primary: 15 23 42;
+  --color-primary-text: 255 255 255;
+  --color-accent: 71 85 105;
+  --color-cyan: 2 132 199;
+  --color-success: 21 128 61;
+  --color-warning: 180 83 9;
+  --color-danger: 190 18 60;
+  --color-pill-active: 15 23 42;
+  --color-pill-active-text: 255 255 255;
+
+  --glass-bg: rgba(255, 255, 255, 0.64);
+  --glass-fallback-bg: rgba(248, 250, 252, 0.92);
+  --glass-strong-bg: rgba(255, 255, 255, 0.85);
+  --glass-strong-fallback-bg: rgba(255, 255, 255, 0.96);
+  --glass-pill-bg: rgba(255, 255, 255, 0.72);
+  --glass-border: rgba(15, 23, 42, 0.14);
+  --glass-border-hover: rgba(15, 23, 42, 0.28);
+  --shadow-glass: 0 20px 50px -15px rgba(15, 23, 42, 0.16), inset 0 1px 0 0 rgba(255, 255, 255, 0.92);
+  --shadow-glass-hover: 0 24px 60px -15px rgba(15, 23, 42, 0.22), inset 0 1px 0 0 rgba(255, 255, 255, 1);
+  --shadow-pill: 0 10px 28px -10px rgba(15, 23, 42, 0.14), inset 0 1px 0 0 rgba(255, 255, 255, 0.9);
+
+  --photo-overlay: linear-gradient(
+    180deg,
+    rgba(241, 245, 249, 0.54) 0%,
+    rgba(235, 241, 248, 0.66) 52%,
+    rgba(226, 234, 244, 0.8) 100%
+  );
+  --photo-fallback-bg: radial-gradient(circle at 75% 25%, #dbe4f0 0%, #c8d4e3 55%, #b4c2d4 100%);
 }
 
-/* Custom accent focus ring */
-*:focus-visible {
-  outline: 2px solid #659287;
-  outline-offset: 2px;
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: rgb(var(--color-background));
+    color: rgb(var(--color-text));
+    font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+    overflow-x: clip;
+  }
+
+  *:focus-visible {
+    outline: 2px solid rgb(var(--color-cyan));
+    outline-offset: 2px;
+  }
 }
 
-/* Official Allotment Slip Print Formatting */
+@layer utilities {
+  .glass-panel {
+    background: var(--glass-fallback-bg);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-glass);
+    border-radius: 1.375rem;
+  }
+
+  .glass-strong {
+    background: var(--glass-strong-fallback-bg);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-glass);
+    border-radius: 1.375rem;
+  }
+
+  .glass-pill {
+    background: var(--glass-fallback-bg);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-pill);
+    border-radius: 9999px;
+  }
+
+  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .glass-panel {
+      background: var(--glass-bg);
+      backdrop-filter: blur(20px) saturate(140%);
+      -webkit-backdrop-filter: blur(20px) saturate(140%);
+    }
+
+    .glass-strong {
+      background: var(--glass-strong-bg);
+      backdrop-filter: blur(24px) saturate(150%);
+      -webkit-backdrop-filter: blur(24px) saturate(150%);
+    }
+
+    .glass-pill {
+      background: var(--glass-pill-bg);
+      backdrop-filter: blur(20px) saturate(140%);
+      -webkit-backdrop-filter: blur(20px) saturate(140%);
+    }
+  }
+
+  .skeleton-shimmer {
+    background: linear-gradient(
+      90deg,
+      rgb(var(--color-border) / 0.06) 0%,
+      rgb(var(--color-border) / 0.16) 50%,
+      rgb(var(--color-border) / 0.06) 100%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 1.8s infinite linear;
+  }
+}
+
+@keyframes campusSlowZoom {
+  0% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(1.06);
+  }
+}
+
+.campus-zoom-layer {
+  animation: campusSlowZoom 40s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .campus-zoom-layer,
+  .skeleton-shimmer {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+/* Official Allotment Slip Print Formatting (always prints black ink on white paper) */
 @media print {
   body {
     background: #ffffff !important;
@@ -31,6 +188,7 @@ body {
   .no-print-backdrop {
     position: static !important;
     background: transparent !important;
+    backdrop-filter: none !important;
     padding: 0 !important;
   }
   body > * {
@@ -39,6 +197,11 @@ body {
   #printable-allotment-slip,
   #printable-allotment-slip * {
     visibility: visible;
+    background: #ffffff !important;
+    color: #000000 !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
   }
   #printable-allotment-slip {
     position: absolute;
