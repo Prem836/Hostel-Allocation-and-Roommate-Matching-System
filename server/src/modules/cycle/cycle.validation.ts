@@ -17,6 +17,16 @@ export const updateCycleStatusSchema = z.object({
   status: z.enum(['DRAFT', 'OPEN', 'CLOSED', 'PROCESSING', 'REVIEW', 'PUBLISHED']),
 });
 
+export const updateCycleSchema = z.object({
+  academicYear: z.string().min(4).max(15).trim().optional(),
+  semester: z.number().int().min(1).max(8).optional(),
+  title: z.string().min(3).max(100).trim().optional(),
+  windowStart: z.string().datetime().optional(),
+  windowEnd: z.string().datetime().optional(),
+  randomSeed: z.number().int().optional(),
+  status: z.enum(['DRAFT', 'OPEN', 'CLOSED', 'PROCESSING', 'REVIEW', 'PUBLISHED']).optional(),
+});
+
 export const applyToCycleSchema = z.object({
   cgpa: z.number().min(0.0).max(10.0),
   feeCleared: z.boolean().default(true),
@@ -46,6 +56,7 @@ export const withdrawApplicationSchema = z.object({
 
 export type CreateCycleInput = z.infer<typeof createCycleSchema>;
 export type UpdateCycleStatusInput = z.infer<typeof updateCycleStatusSchema>;
+export type UpdateCycleInput = z.infer<typeof updateCycleSchema>;
 export type ApplyToCycleInput = z.infer<typeof applyToCycleSchema>;
 export type UpdateApplicationStatusInput = z.infer<typeof updateApplicationStatusSchema>;
 export type BulkApplicationStatusInput = z.infer<typeof bulkApplicationStatusSchema>;

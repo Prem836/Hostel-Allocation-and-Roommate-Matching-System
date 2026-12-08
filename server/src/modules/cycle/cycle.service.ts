@@ -4,7 +4,7 @@ import { ApplicationStatusService } from './applicationStatus.service.js';
 import { EligibilityService } from '../eligibility/eligibility.service.js';
 import { WaitlistEntry, AllocationDraft } from '../allocation/allocation.model.js';
 import { User } from '../auth/user.model.js';
-import { CreateCycleInput, ApplyToCycleInput } from './cycle.validation.js';
+import { CreateCycleInput, UpdateCycleInput, ApplyToCycleInput } from './cycle.validation.js';
 import { canTransition, APPLICATION_STATUSES } from './applicationStatus.constants.js';
 import { ENV } from '../../config/env.js';
 
@@ -49,6 +49,27 @@ export class CycleService {
       { new: true }
     );
     if (!cycle) throw { status: 404, message: 'Allocation cycle not found' };
+    return cycle;
+  }
+
+  static async updateCycle(id: string, data: UpdateCycleInput): Promise<IAllocationCycle> {
+    const cycle = await this.getCycleById(id);
+
+    const nextStart = data.windowStart ? new Date(data.windowStart) : cycle.windowStart;
+    const nextEnd = data.windowEnd ? new Date(data.windowEnd) : cycle.windowEnd;
+    if (nextEnd <= nextStart) {
+      throw { status: 400, message: 'windowEnd must be after windowStart' };
+    }
+
+    if (data.title !== undefined) cycle.title = data.title;
+    if (data.academicYear !== undefined) cycle.academicYear = data.academicYear;
+    if (data.semester !== undefined) cycle.semester = data.semester;
+    if (data.randomSeed !== undefined) cycle.randomSeed = data.randomSeed;
+    if (data.status !== undefined) cycle.status = data.status;
+    cycle.windowStart = nextStart;
+    cycle.windowEnd = nextEnd;
+
+    await cycle.save();
     return cycle;
   }
 

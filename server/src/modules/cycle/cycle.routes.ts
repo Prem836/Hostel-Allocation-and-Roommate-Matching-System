@@ -21,6 +21,12 @@ router.patch(
   authorize('HOSTEL_ADMIN', 'SYSADMIN', 'CHIEF_WARDEN'),
   CycleController.updateStatus
 );
+router.patch(
+  '/:id',
+  authenticate,
+  authorize('HOSTEL_ADMIN', 'SYSADMIN', 'CHIEF_WARDEN'),
+  CycleController.updateCycle
+);
 
 // Student Application Intake & Status Tracking
 router.post('/:id/apply', authenticate, authorize('STUDENT'), CycleController.apply);

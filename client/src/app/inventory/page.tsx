@@ -7,6 +7,7 @@ import {
   BedDouble,
   Building2,
   CalendarClock,
+  Edit3,
   Layers,
   Plus,
   Wrench,
@@ -19,6 +20,7 @@ import {
   Card,
   EmptyState,
   Input,
+  Modal,
   Select,
   Skeleton,
   StatCard,
@@ -55,8 +57,10 @@ interface CycleItem {
   _id: string;
   title: string;
   academicYear: string;
-  semester: string;
+  semester: number | string;
   status: string;
+  windowStart?: string;
+  windowEnd?: string;
   randomSeed?: number;
 }
 
@@ -71,17 +75,27 @@ const GENDER_BADGE: Record<string, BadgeVariant> = {
 const CYCLE_BADGE: Record<string, BadgeVariant> = {
   DRAFT: 'neutral',
   OPEN: 'success',
-  FROZEN: 'warning',
-  ALLOCATED: 'primary',
+  CLOSED: 'warning',
+  PROCESSING: 'primary',
+  REVIEW: 'warning',
   PUBLISHED: 'accent',
-  CLOSED: 'neutral',
 };
+
+const CYCLE_STATUS_OPTIONS = ['DRAFT', 'OPEN', 'CLOSED', 'PROCESSING', 'REVIEW', 'PUBLISHED'] as const;
+
+function toLocalDateTimeInput(dateInput?: string | Date): string {
+  const d = dateInput ? new Date(dateInput) : new Date();
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 export default function InventoryPage() {
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
   const shouldReduceMotion = useReducedMotion();
   const isStaff = ['WARDEN', 'CHIEF_WARDEN', 'HOSTEL_ADMIN', 'SYSADMIN'].includes(user?.role || '');
+  const canManageCycles = ['CHIEF_WARDEN', 'HOSTEL_ADMIN', 'SYSADMIN'].includes(user?.role || '');
 
   const [activeTab, setActiveTab] = useState<'inventory' | 'cycles'>('inventory');
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
@@ -100,12 +114,36 @@ export default function InventoryPage() {
 
   const [cycleForm, setCycleForm] = useState({
     academicYear: '2026-2027',
-    semester: 'FALL',
+    semester: 1,
     title: '',
-    windowStart: new Date().toISOString().slice(0, 16),
-    windowEnd: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 16),
+    windowStart: toLocalDateTimeInput(new Date()),
+    windowEnd: toLocalDateTimeInput(new Date(Date.now() + 14 * 86400000)),
     randomSeed: 42,
   });
+
+  const [editingCycle, setEditingCycle] = useState<CycleItem | null>(null);
+  const [editCycleForm, setEditCycleForm] = useState({
+    title: '',
+    academicYear: '',
+    semester: 1,
+    windowStart: '',
+    windowEnd: '',
+    randomSeed: 42,
+    status: 'DRAFT',
+  });
+
+  const openEditCycleModal = (cycle: CycleItem) => {
+    setEditingCycle(cycle);
+    setEditCycleForm({
+      title: cycle.title,
+      academicYear: cycle.academicYear,
+      semester: Number(cycle.semester) || 1,
+      windowStart: toLocalDateTimeInput(cycle.windowStart),
+      windowEnd: toLocalDateTimeInput(cycle.windowEnd || new Date(Date.now() + 14 * 86400000)),
+      randomSeed: cycle.randomSeed ?? 42,
+      status: cycle.status,
+    });
+  };
 
   const {
     data: hostels,
@@ -176,10 +214,39 @@ export default function InventoryPage() {
   });
 
   const createCycle = useMutation({
-    mutationFn: () => api.post('/cycles', cycleForm),
+    mutationFn: () =>
+      api.post('/cycles', {
+        academicYear: cycleForm.academicYear.trim(),
+        semester: Number(cycleForm.semester),
+        title: cycleForm.title.trim(),
+        windowStart: new Date(cycleForm.windowStart).toISOString(),
+        windowEnd: new Date(cycleForm.windowEnd).toISOString(),
+        randomSeed: Number(cycleForm.randomSeed) || 42,
+      }),
     onSuccess: () => {
       setBanner({ type: 'success', msg: 'Allocation cycle created' });
       setCycleForm((c) => ({ ...c, title: '' }));
+      queryClient.invalidateQueries({ queryKey: ['cycles-all'] });
+    },
+    onError: (err) => setBanner({ type: 'error', msg: getErrorMessage(err) }),
+  });
+
+  const updateCycle = useMutation({
+    mutationFn: () => {
+      if (!editingCycle) throw new Error('No cycle selected');
+      return api.patch(`/cycles/${editingCycle._id}`, {
+        title: editCycleForm.title.trim(),
+        academicYear: editCycleForm.academicYear.trim(),
+        semester: Number(editCycleForm.semester),
+        windowStart: new Date(editCycleForm.windowStart).toISOString(),
+        windowEnd: new Date(editCycleForm.windowEnd).toISOString(),
+        randomSeed: Number(editCycleForm.randomSeed) || 42,
+        status: editCycleForm.status,
+      });
+    },
+    onSuccess: () => {
+      setBanner({ type: 'success', msg: 'Allocation cycle updated successfully' });
+      setEditingCycle(null);
       queryClient.invalidateQueries({ queryKey: ['cycles-all'] });
     },
     onError: (err) => setBanner({ type: 'error', msg: getErrorMessage(err) }),
@@ -534,8 +601,8 @@ export default function InventoryPage() {
           </Card>
         </div>
       ) : (
-        <div className={`grid grid-cols-1 ${isStaff ? 'lg:grid-cols-3' : ''} gap-6`}>
-          {isStaff && (
+        <div className={`grid grid-cols-1 ${canManageCycles ? 'lg:grid-cols-3' : ''} gap-6`}>
+          {canManageCycles && (
             <Card className="p-6 space-y-4 h-fit">
               <h2 className="text-sm font-bold text-text flex items-center gap-2">
                 <span className="w-7 h-7 rounded-lg bg-surface-elevated/80 border border-border/20 text-text flex items-center justify-center">
@@ -544,24 +611,29 @@ export default function InventoryPage() {
                 New Allocation Cycle
               </h2>
               <Input
-                placeholder="Title (e.g. Fall 2026 Allotment)"
+                label="Cycle Title"
+                placeholder="Title (e.g. Winter 2026 Allotment)"
                 value={cycleForm.title}
                 onChange={(e) => setCycleForm({ ...cycleForm, title: e.target.value })}
               />
               <div className="grid grid-cols-2 gap-3">
                 <Input
-                  placeholder="Year (e.g. 2026-2027)"
+                  label="Academic Year"
+                  placeholder="2026-2027"
                   value={cycleForm.academicYear}
                   onChange={(e) => setCycleForm({ ...cycleForm, academicYear: e.target.value })}
                 />
                 <Select
+                  label="Semester"
                   aria-label="Semester"
                   value={cycleForm.semester}
-                  onChange={(e) => setCycleForm({ ...cycleForm, semester: e.target.value })}
+                  onChange={(e) => setCycleForm({ ...cycleForm, semester: Number(e.target.value) })}
                 >
-                  <option value="FALL" className="bg-surface text-text">FALL</option>
-                  <option value="SPRING" className="bg-surface text-text">SPRING</option>
-                  <option value="SUMMER" className="bg-surface text-text">SUMMER</option>
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map((sem) => (
+                    <option key={sem} value={sem} className="bg-surface text-text">
+                      Semester {sem}
+                    </option>
+                  ))}
                 </Select>
               </div>
               <Input
@@ -586,7 +658,7 @@ export default function InventoryPage() {
                 type="button"
                 onClick={() => createCycle.mutate()}
                 loading={createCycle.isPending}
-                disabled={!cycleForm.title}
+                disabled={!cycleForm.title.trim() || !cycleForm.windowStart || !cycleForm.windowEnd}
                 className="w-full"
               >
                 Create Cycle
@@ -594,7 +666,7 @@ export default function InventoryPage() {
             </Card>
           )}
 
-          <Card strong className={`${isStaff ? 'lg:col-span-2' : ''} p-6 sm:p-7 space-y-4`}>
+          <Card strong className={`${canManageCycles ? 'lg:col-span-2' : ''} p-6 sm:p-7 space-y-4`}>
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base font-bold text-text">All Allocation Cycles</h2>
               {cycles && <Badge variant="primary">{cycles.length} Cycles</Badge>}
@@ -625,14 +697,20 @@ export default function InventoryPage() {
                     <div className="space-y-1 min-w-0">
                       <p className="font-bold text-text text-sm truncate">{c.title}</p>
                       <p className="text-xs text-muted">
-                        {c.academicYear} · {c.semester} · Seed {c.randomSeed ?? 42}
+                        {c.academicYear} &middot; Semester {c.semester} &middot; Seed {c.randomSeed ?? 42}
                       </p>
+                      {c.windowStart && c.windowEnd && (
+                        <p className="text-[11px] text-muted/80">
+                          {new Date(c.windowStart).toLocaleDateString()} &ndash;{' '}
+                          {new Date(c.windowEnd).toLocaleDateString()}
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <Badge variant={CYCLE_BADGE[c.status] || 'neutral'} dot>
                         {c.status}
                       </Badge>
-                      {isStaff && c.status === 'DRAFT' && (
+                      {canManageCycles && c.status === 'DRAFT' && (
                         <Button
                           type="button"
                           size="sm"
@@ -642,14 +720,25 @@ export default function InventoryPage() {
                           Open Intake
                         </Button>
                       )}
-                      {isStaff && c.status === 'OPEN' && (
+                      {canManageCycles && c.status === 'OPEN' && (
                         <Button
                           type="button"
                           size="sm"
                           variant="secondary"
-                          onClick={() => updateCycleStatus.mutate({ id: c._id, status: 'FROZEN' })}
+                          onClick={() => updateCycleStatus.mutate({ id: c._id, status: 'CLOSED' })}
                         >
-                          Freeze Intake
+                          Close Intake
+                        </Button>
+                      )}
+                      {canManageCycles && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openEditCycleModal(c)}
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          Edit
                         </Button>
                       )}
                     </div>
@@ -664,6 +753,102 @@ export default function InventoryPage() {
               />
             )}
           </Card>
+
+          <Modal
+            isOpen={Boolean(editingCycle)}
+            onClose={() => setEditingCycle(null)}
+            title="Edit Allocation Cycle"
+            subtitle={editingCycle?.title}
+            maxWidthClass="max-w-lg"
+          >
+            <div className="space-y-4">
+              <Input
+                label="Cycle Title"
+                value={editCycleForm.title}
+                onChange={(e) => setEditCycleForm({ ...editCycleForm, title: e.target.value })}
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <Input
+                  label="Academic Year"
+                  value={editCycleForm.academicYear}
+                  onChange={(e) =>
+                    setEditCycleForm({ ...editCycleForm, academicYear: e.target.value })
+                  }
+                />
+                <Select
+                  label="Semester"
+                  value={editCycleForm.semester}
+                  onChange={(e) =>
+                    setEditCycleForm({ ...editCycleForm, semester: Number(e.target.value) })
+                  }
+                >
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map((sem) => (
+                    <option key={sem} value={sem} className="bg-surface text-text">
+                      Semester {sem}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  label="Status"
+                  value={editCycleForm.status}
+                  onChange={(e) => setEditCycleForm({ ...editCycleForm, status: e.target.value })}
+                >
+                  {CYCLE_STATUS_OPTIONS.map((st) => (
+                    <option key={st} value={st} className="bg-surface text-text">
+                      {st}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <Input
+                  type="datetime-local"
+                  label="Window Start"
+                  value={editCycleForm.windowStart}
+                  onChange={(e) =>
+                    setEditCycleForm({ ...editCycleForm, windowStart: e.target.value })
+                  }
+                />
+                <Input
+                  type="datetime-local"
+                  label="Window End"
+                  value={editCycleForm.windowEnd}
+                  onChange={(e) =>
+                    setEditCycleForm({ ...editCycleForm, windowEnd: e.target.value })
+                  }
+                />
+              </div>
+
+              <Input
+                type="number"
+                label="Lottery Seed"
+                value={editCycleForm.randomSeed}
+                onChange={(e) =>
+                  setEditCycleForm({ ...editCycleForm, randomSeed: Number(e.target.value) })
+                }
+              />
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button type="button" variant="ghost" onClick={() => setEditingCycle(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  loading={updateCycle.isPending}
+                  disabled={
+                    !editCycleForm.title.trim() ||
+                    !editCycleForm.windowStart ||
+                    !editCycleForm.windowEnd
+                  }
+                  onClick={() => updateCycle.mutate()}
+                >
+                  Save Changes
+                </Button>
+              </div>
+            </div>
+          </Modal>
         </div>
       )}
     </div>

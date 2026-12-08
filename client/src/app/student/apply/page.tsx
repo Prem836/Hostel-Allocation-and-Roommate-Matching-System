@@ -62,12 +62,24 @@ export default function StudentHubPage() {
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const [appForm, setAppForm] = useState({
-    cgpa: 8.5,
+    cgpa: '8.5',
     feeCleared: true,
     disciplinaryHold: false,
-    distanceFromCampusKm: 120,
+    distanceFromCampusKm: '120',
     isAccessibleRequired: false,
   });
+
+  const parsedCgpa = appForm.cgpa.trim() === '' ? NaN : Number(appForm.cgpa);
+  const parsedDistance =
+    appForm.distanceFromCampusKm.trim() === '' ? NaN : Number(appForm.distanceFromCampusKm);
+  const cgpaError =
+    appForm.cgpa.trim() !== '' && (Number.isNaN(parsedCgpa) || parsedCgpa < 0 || parsedCgpa > 10)
+      ? 'Enter a valid CGPA between 0.00 and 10.00'
+      : undefined;
+  const distanceError =
+    appForm.distanceFromCampusKm.trim() !== '' && (Number.isNaN(parsedDistance) || parsedDistance < 0)
+      ? 'Enter a distance of 0 km or more'
+      : undefined;
 
   const [rankedHostelIds, setRankedHostelIds] = useState<string[]>([]);
   const [preferredRoomTypes, setPreferredRoomTypes] = useState<string[]>(['DOUBLE', 'TRIPLE']);
@@ -127,7 +139,17 @@ export default function StudentHubPage() {
 
   const applyMutation = useMutation({
     mutationFn: async () => {
-      const res = await api.post(`/cycles/${selectedCycleId}/apply`, appForm);
+      if (Number.isNaN(parsedCgpa) || parsedCgpa < 0 || parsedCgpa > 10) {
+        throw new Error('Please enter a valid CGPA between 0.00 and 10.00');
+      }
+      if (Number.isNaN(parsedDistance) || parsedDistance < 0) {
+        throw new Error('Please enter a valid home distance in km');
+      }
+      const res = await api.post(`/cycles/${selectedCycleId}/apply`, {
+        ...appForm,
+        cgpa: parsedCgpa,
+        distanceFromCampusKm: parsedDistance,
+      });
       return res.data.data;
     },
     onSuccess: () => {
@@ -303,23 +325,27 @@ export default function StudentHubPage() {
               <Input
                 label="Cumulative GPA (0.00 – 10.00)"
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 min="0"
                 max="10"
+                placeholder="e.g. 8.50"
+                error={cgpaError}
                 value={appForm.cgpa}
-                onChange={(e) =>
-                  setAppForm({ ...appForm, cgpa: parseFloat(e.target.value) || 0 })
-                }
+                onChange={(e) => setAppForm({ ...appForm, cgpa: e.target.value })}
               />
               <Input
                 label="Permanent Home Distance (km)"
                 type="number"
+                inputMode="numeric"
                 min="0"
+                placeholder="e.g. 120"
+                error={distanceError}
                 value={appForm.distanceFromCampusKm}
                 onChange={(e) =>
                   setAppForm({
                     ...appForm,
-                    distanceFromCampusKm: parseFloat(e.target.value) || 0,
+                    distanceFromCampusKm: e.target.value,
                   })
                 }
               />
@@ -331,7 +357,7 @@ export default function StudentHubPage() {
                   type="checkbox"
                   checked={appForm.feeCleared}
                   onChange={(e) => setAppForm({ ...appForm, feeCleared: e.target.checked })}
-                  className="accent-primary w-4 h-4 rounded"
+                  className="accent-cyan w-4 h-4 rounded"
                 />
                 All college tuition and hostel dues are cleared up to date
               </label>
@@ -342,7 +368,7 @@ export default function StudentHubPage() {
                   onChange={(e) =>
                     setAppForm({ ...appForm, isAccessibleRequired: e.target.checked })
                   }
-                  className="accent-primary w-4 h-4 rounded"
+                  className="accent-cyan w-4 h-4 rounded"
                 />
                 Medical disability or wheelchair accessibility requested (ground floor allotment)
               </label>
@@ -353,7 +379,13 @@ export default function StudentHubPage() {
               variant="primary"
               size="lg"
               onClick={() => applyMutation.mutate()}
-              disabled={!selectedCycleId}
+              disabled={
+                !selectedCycleId ||
+                appForm.cgpa.trim() === '' ||
+                appForm.distanceFromCampusKm.trim() === '' ||
+                Boolean(cgpaError) ||
+                Boolean(distanceError)
+              }
               loading={applyMutation.isPending}
               className="w-full"
             >

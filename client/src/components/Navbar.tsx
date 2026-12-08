@@ -147,7 +147,7 @@ export function Navbar() {
   const notifCount = notifications?.length || 0;
 
   return (
-    <header className="no-print sticky top-0 z-40 w-full">
+    <header className="no-print sticky top-0 z-40 w-full bg-gradient-to-b from-background/95 via-background/75 to-transparent">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 pb-2 flex items-center justify-between gap-2 sm:gap-3">
         {/* Left: Minimal architectural emblem + Portal title */}
         <Link href="/" className="flex items-center gap-2 group min-w-0 shrink">

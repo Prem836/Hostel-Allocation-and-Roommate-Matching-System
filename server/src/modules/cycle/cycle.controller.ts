@@ -3,6 +3,7 @@ import { CycleService } from './cycle.service.js';
 import { ApplicationStatusService } from './applicationStatus.service.js';
 import {
   createCycleSchema,
+  updateCycleSchema,
   updateCycleStatusSchema,
   applyToCycleSchema,
   updateApplicationStatusSchema,
@@ -48,6 +49,20 @@ export class CycleController {
     try {
       const parsed = updateCycleStatusSchema.parse(req.body);
       const cycle = await CycleService.updateCycleStatus(req.params.id, parsed.status);
+      res.status(200).json({ success: true, data: cycle });
+    } catch (err: any) {
+      if (err.name === 'ZodError') {
+        res.status(400).json({ success: false, errors: err.errors });
+        return;
+      }
+      next(err);
+    }
+  }
+
+  static async updateCycle(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const parsed = updateCycleSchema.parse(req.body);
+      const cycle = await CycleService.updateCycle(req.params.id, parsed);
       res.status(200).json({ success: true, data: cycle });
     } catch (err: any) {
       if (err.name === 'ZodError') {
